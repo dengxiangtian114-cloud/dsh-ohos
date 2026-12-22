@@ -1,0 +1,34 @@
+# 构建产物
+build/
+entry/build/
+entry/.cxx/
+.hvigor/
+.idea/
+*.hap
+*.har
+*.hsp
+*.app
+
+# 依赖（用 ohpm install 恢复）
+oh_modules/
+entry/oh_modules/
+
+# 本地签名材料与调试配置
+.sign/
+*.p12
+*.p7b
+*.cer
+*.csr
+
+# 本地环境与临时文件
+local.properties
+.DS_Store
+*.log
+*.tmp
+
+# 大型预构建资产（通过 GitHub Release 提供，不进入源码仓库）
+entry/libs/
+entry/src/main/resources/resfile/dsh/dsh-payload.tar.gz
+entry/src/main/resources/resfile/dsh-user.tar.gz
+build-profile.json5.bak
+phoneSettingConfig_Phone.json

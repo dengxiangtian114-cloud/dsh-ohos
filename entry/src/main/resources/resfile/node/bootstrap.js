@@ -1,0 +1,504 @@
+// dsh-ohos bootstrap：解包 dsh 负载，用 worker_thread 托管 dsh 核心，并提供可反复 stop/start 的控制口。
+// 主线程 = 监督者（控制口 127.0.0.1:DSH_CTL_PORT，默认 3999）
+// worker   = 真正跑 dsh web 的线程（被 terminate 后端口自动释放，可再次拉起）
+const fs = require('node:fs');
+const path = require('node:path');
+const zlib = require('node:zlib');
+const http = require('node:http');
+const { pathToFileURL } = require('node:url');
+const { Worker, isMainThread, threadId } = require('node:worker_threads');
+
+const HOME = process.env.HOME || process.env.DSH_HOME || '/data/storage/el2/base/files';
+const RESFILE = process.env.NODE_BRIDGE_READONLY_ROOT || process.env.DSH_RESFILE || '';
+const ROOT = process.env.DSH_ROOT || path.join(HOME, 'payload', 'dsh');
+const STAMP = path.join(HOME, 'payload', 'dsh.stamp');
+const ARCHIVE = path.join(RESFILE, 'dsh', 'dsh-payload.tar.gz');
+const PORT = process.env.DSH_PORT || '3081';
+const CTL_PORT = Number(process.env.DSH_CTL_PORT || '3999');
+const ENTRY = path.join(ROOT, 'lib', 'bin.js');
+
+function log(...a) { console.log('[dsh-ohos]', ...a); }
+
+// ---------------------------------------------------------------- worker 侧
+
+async function runCore() {
+  log('core worker thread', threadId, 'up', process.version, 'cwd=', process.cwd());
+  process.argv = [process.execPath, ENTRY, '--profile', 'web', '--port', PORT, '--host', '127.0.0.1', '--no-open'];
+  log('starting', process.argv.slice(1).join(' '));
+  const mod = await import(pathToFileURL(ENTRY).href);
+  log('module loaded, runCli=', typeof mod.runCli);
+  if (typeof mod.runCli === 'function') {
+    await mod.runCli();
+    log('runCli settled');
+  } else {
+    log('runCli missing');
+  }
+}
+
+// ---------------------------------------------------------------- 监督者侧
+
+function extractTar(buf, dest) {
+  let off = 0;
+  let longName = null;
+  let paxPath = null;
+  let count = 0;
+  while (off + 512 <= buf.length) {
+    const block = buf.subarray(off, off + 512);
+    if (block.every((b) => b === 0)) { off += 512; continue; }
+    const str = (s, e) => {
+      const raw = block.subarray(s, e);
+      const z = raw.indexOf(0);
+      return raw.subarray(0, z === -1 ? raw.length : z).toString('utf8');
+    };
+    const name = str(0, 100);
+    const sizeOctal = str(124, 136).trim();
+    const size = sizeOctal ? parseInt(sizeOctal, 8) : 0;
+    const modeOctal = str(100, 108).trim();
+    const fileMode = modeOctal ? (parseInt(modeOctal, 8) & 0o777) : 0o644;
+    const type = String.fromCharCode(block[156] || 48);
+    const prefix = str(345, 500);
+    const dataStart = off + 512;
+    const data = buf.subarray(dataStart, dataStart + size);
+    off = dataStart + Math.ceil(size / 512) * 512;
+
+    if (type === 'x' || type === 'g') {
+      const txt = data.toString('utf8');
+      const m = /(?:^|\n)\d+ path=([^\n]*)\n/.exec(txt);
+      if (m) paxPath = m[1];
+      continue;
+    }
+    if (type === 'L') { longName = data.toString('utf8').replace(/\0+$/, ''); continue; }
+
+    let full = paxPath || longName || (prefix ? prefix + '/' + name : name);
+    paxPath = null;
+    longName = null;
+    full = full.replace(/^\.\//, '').replace(/\/$/, '');
+    if (!full) continue;
+    const target = path.join(dest, full);
+    if (type === '5') { fs.mkdirSync(target, { recursive: true }); continue; }
+    if (type === '2') {
+      try { fs.mkdirSync(path.dirname(target), { recursive: true }); fs.symlinkSync(data.toString('utf8'), target); } catch (e) {}
+      continue;
+    }
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, data);
+    // 保留 tar 里的权限位（.node/.so 必须带 +x，否则 OHOS 的 dlopen 直接失败）
+    try { fs.chmodSync(target, fileMode | 0o600); } catch (e) {}
+    count++;
+    if (count % 2000 === 0) log('extracted', count);
+  }
+  return count;
+}
+
+// 设备适配补丁：node-addon-system 的 flock 只认 linux/darwin，openharmony 直接抛错。
+// dsh 用它串行化会话文件写入；单进程场景用无操作锁足够。
+function patchPayloadForOhos() {
+  const f = path.join(ROOT, 'node_modules', '@deepseek-ai', 'node-addon-system', 'lib', 'flock.js');
+  try {
+    if (!fs.existsSync(f)) return;
+    let src = fs.readFileSync(f, 'utf8');
+    if (src.indexOf('OHOS_FLOCK_STUB') !== -1) return;
+    const needle = "    if (platform !== 'linux' && platform !== 'darwin') {";
+    if (src.indexOf(needle) === -1) { log('flock patch: anchor not found'); return; }
+    src = src.replace(needle, "    if (platform === 'openharmony') { /* OHOS_FLOCK_STUB */\n        return { tryLock: (_fd, cb) => cb(0) };\n    }\n" + needle);
+    fs.writeFileSync(f, src);
+    log('flock patch applied');
+  } catch (e) {
+    log('flock patch failed', e && e.message);
+  }
+}
+
+// ArkWeb（HarmonyOS WebView）对 dsh-resource://file/... 这类非特殊 scheme 的 URL
+// 解析时 hostname 为空（标准浏览器是 "file"），导致 ResourceRegistry.protocolOf()
+// 返回 undefined：file/plan 等 resource provider 虽然已注册，但所有记录都停留在
+// status:"none"，预览页显示「文件资源服务不可用」。这里在原始地址上做 host 兜底。
+function patchResourceAddress() {
+  const f = path.join(ROOT, 'node_modules', '@deepseek-ai', 'dsh-client-resources', 'lib', 'client.js');
+  try {
+    if (!fs.existsSync(f)) return;
+    let src = fs.readFileSync(f, 'utf8');
+    if (src.indexOf('OHOS_URL_HOST_FALLBACK') !== -1) return;
+    const needle = 'if(parsed.protocol!==`${`dsh-resource`}:`)return void 0;return parsed.hostname===``?void 0:parsed.hostname.toLowerCase()';
+    if (src.indexOf(needle) === -1) { log('resource protocol patch: anchor not found'); return; }
+    const repl = 'if(parsed.protocol!==`${`dsh-resource`}:`)return void 0;if(parsed.hostname!==``)return parsed.hostname.toLowerCase();/* OHOS_URL_HOST_FALLBACK: ArkWeb reports an empty host for non-special schemes */var m=/^dsh-resource:\\/\\/([^/?#]+)/i.exec(address);return m&&m[1]?m[1].toLowerCase():void 0';
+    src = src.replace(needle, () => repl);
+    fs.writeFileSync(f, src);
+    log('resource protocol patch applied');
+  } catch (e) {
+    log('resource protocol patch failed', e && e.message);
+  }
+}
+
+
+// OpenHarmony 沙箱禁止 link()（EACCES），dsh 用硬链接做"原子发布会话文件"。
+// 换成 copyFile + 预检 EEXIST，语义等价（单用户单进程）。
+function patchSessionLink() {
+  const f = path.join(ROOT, 'node_modules', '@deepseek-ai', 'dsh-session-persistence-jsonl', 'lib', 'index.js');
+  try {
+    if (!fs.existsSync(f)) return;
+    let src = fs.readFileSync(f, 'utf8');
+    if (src.indexOf('OHOS_LINK_SHIM') !== -1) return;
+    const imp = 'import { link, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rm, stat, truncate } from "node:fs/promises";';
+    if (src.indexOf(imp) === -1) { log('link patch: import anchor not found'); return; }
+    const lines = [
+      'import { copyFile, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rm, stat, truncate } from "node:fs/promises";',
+      '/* OHOS_LINK_SHIM */',
+      'const link = async (from, to) => {',
+      '  let exists = false;',
+      '  try { await lstat(to); exists = true; } catch (e) { if (e && e.code !== "ENOENT") throw e; }',
+      '  if (exists) { const err = new Error("EEXIST: file already exists, link"); err.code = "EEXIST"; err.errno = -17; err.syscall = "link"; throw err; }',
+      '  await copyFile(from, to);',
+      '};',
+    ];
+    src = src.replace(imp, lines.join('\n'));
+    fs.writeFileSync(f, src);
+    log('link patch applied');
+  } catch (e) {
+    log('link patch failed', e && e.message);
+  }
+}
+
+// 附件存储（图片）同样两处 OHOS 不兼容：
+// 1) 用 link() 发布 immutable 文件 → 同会话一样换成 copyFile + EEXIST 预检；
+// 2) ensureDurableHome() 从沙箱目录逐级 fsync 到 '/'，open('/data/storage/el2') 被拒 EACCES → 跳过目录 fsync。
+function patchAttachmentOhos() {
+  const f = path.join(ROOT, 'node_modules', '@deepseek-ai', 'dsh-attachment-local', 'lib', 'index.js');
+  try {
+    if (!fs.existsSync(f)) return;
+    let src = fs.readFileSync(f, 'utf8');
+    let changed = false;
+    if (src.indexOf('OHOS_LINK_SHIM') === -1) {
+      const imp = 'import { chmod, link, mkdir, open, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";';
+      if (src.indexOf(imp) !== -1) {
+        const lines = [
+          'import { chmod, copyFile, lstat, mkdir, open, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";',
+          '/* OHOS_LINK_SHIM */',
+          'const link = async (from, to) => {',
+          '  let exists = false;',
+          '  try { await lstat(to); exists = true; } catch (e) { if (e && e.code !== "ENOENT") throw e; }',
+          '  if (exists) { const err = new Error("EEXIST: file already exists, link"); err.code = "EEXIST"; err.errno = -17; err.syscall = "link"; throw err; }',
+          '  await copyFile(from, to);',
+          '};',
+        ];
+        src = src.replace(imp, lines.join('\n'));
+        changed = true;
+      } else {
+        log('attachment link patch: import anchor not found');
+      }
+    }
+    if (src.indexOf('OHOS_DIRSYNC_SHIM') === -1) {
+      const guard = '\tif (process.platform === "win32") return;\n\t/* v8 ignore start -- Windows cannot exercise directory fsync; POSIX behavior tests enforce this peer. */';
+      if (src.indexOf(guard) !== -1) {
+        src = src.replace(guard, '\t/* OHOS_DIRSYNC_SHIM */\n\tif (process.platform === "win32" || process.platform === "openharmony") return;\n\t/* v8 ignore start -- Windows cannot exercise directory fsync; POSIX behavior tests enforce this peer. */');
+        changed = true;
+      } else {
+        log('attachment dirsync patch: anchor not found');
+      }
+    }
+    if (changed) {
+      fs.writeFileSync(f, src);
+      log('attachment patch applied');
+    }
+  } catch (e) {
+    log('attachment patch failed', e && e.message);
+  }
+}
+
+function ensurePayload() {
+  // 负载包大小变化时重新解包（与 dsh-user 的 .synced 机制同思路），方便随 HAP 升级负载。
+  let mark = '';
+  try { mark = 'v2-' + String(fs.statSync(ARCHIVE).size); } catch (e) { log('archive missing', ARCHIVE); return; }
+  let prev = '';
+  try { prev = fs.readFileSync(STAMP, 'utf8').trim().split(/\s+/)[0]; } catch (e) {}
+  if (fs.existsSync(ENTRY) && prev === mark) return;
+  log('extracting payload from', ARCHIVE, 'mark=', mark, 'prev=', prev);
+  const t0 = Date.now();
+  const gz = fs.readFileSync(ARCHIVE);
+  log('archive bytes', gz.length);
+  const raw = zlib.gunzipSync(gz, { finishFlush: zlib.constants.Z_SYNC_FLUSH });
+  log('tar bytes', raw.length);
+  fs.mkdirSync(ROOT, { recursive: true });
+  const n = extractTar(raw, ROOT);
+  fs.writeFileSync(STAMP, `${mark} ${Date.now()} ${n}\n`);
+  log('extracted files', n, 'in', Date.now() - t0, 'ms');
+}
+
+const USER_TAR = path.join(RESFILE, 'dsh-user.tar.gz');
+const USER_DIR = path.join(HOME, '.dsh');
+const USER_STAMP = path.join(USER_DIR, '.synced');
+
+// 首启时把「技能 / 预设 / AGENTS.md」解到家目录，之后不再覆盖（用户可以自己改）
+function ensureUserFiles() {
+  if (!fs.existsSync(USER_TAR)) { log('user tar missing', USER_TAR); return; }
+  const mark = `${fs.statSync(USER_TAR).size}`;
+  let prev = '';
+  try { prev = fs.readFileSync(USER_STAMP, 'utf8').trim(); } catch (e) {}
+  // credentials-local 要求 .credentials.yaml 仅属主可读写；无论种子是否更新都校正一次
+  try { fs.chmodSync(path.join(USER_DIR, '.credentials.yaml'), 0o600); } catch (e) {}
+  if (prev === mark) return false;   // 包没变就跳过（每次开机只比对一次大小）
+  log('syncing user files from', USER_TAR);
+  const raw = zlib.gunzipSync(fs.readFileSync(USER_TAR), { finishFlush: zlib.constants.Z_SYNC_FLUSH });
+  fs.mkdirSync(USER_DIR, { recursive: true });
+  const n = extractTar(raw, USER_DIR);
+  try { fs.chmodSync(path.join(USER_DIR, '.credentials.yaml'), 0o600); } catch (e) {}
+  fs.writeFileSync(USER_STAMP, `${fs.statSync(USER_TAR).size}`);
+  log('user files synced', n);
+  return true;
+}
+
+const PLUGIN_PKGS = ['dsh-pip-status', '@agents-anywhere/dsh-bridge-next'];
+// 其他设备通用版：不带 opencode-go 插件；同步后清理设备上残留的旧 dsh-opencode-go。
+const REMOVED_PLUGINS = ['dsh-opencode-go'];
+
+// 把随包携带的本机插件装进 profile 的 node_modules，并把它们加进 bundles 列表（幂等）
+function ensurePlugins() {
+  const srcRoot = path.join(USER_DIR, 'plugins');
+  if (!fs.existsSync(srcRoot)) { log('plugin source missing', srcRoot); return; }
+  const nm = path.join(USER_DIR, 'profiles', 'web', 'node_modules');
+  fs.mkdirSync(nm, { recursive: true });
+  let copied = 0;
+  // 插件的第三方依赖（pnpm 提升上去的那些）单独放在 profile-deps 下
+  const depsRoot = path.join(USER_DIR, 'profile-deps');
+  if (fs.existsSync(depsRoot)) {
+    const entries = fs.readdirSync(depsRoot, { withFileTypes: true });
+    for (const e of entries) {
+      if (!e.isDirectory()) continue;
+      const targets = e.name.startsWith('@')
+        ? fs.readdirSync(path.join(depsRoot, e.name)).map((x) => e.name + '/' + x)
+        : [e.name];
+      for (const rel of targets) {
+        const from = path.join(depsRoot, rel);
+        const to = path.join(nm, rel);
+        if (!fs.existsSync(from)) continue;
+        if (fs.existsSync(path.join(to, 'package.json'))) continue;
+        try {
+          fs.mkdirSync(path.dirname(to), { recursive: true });
+          fs.cpSync(from, to, { recursive: true, dereference: true });
+          copied++;
+        } catch (err) {
+          log('dep copy failed', rel, err && err.message);
+        }
+      }
+    }
+  }
+  for (const name of PLUGIN_PKGS) {
+    const from = path.join(srcRoot, name);
+    const to = path.join(nm, name);
+    if (!fs.existsSync(from)) { log('plugin missing', name); continue; }
+    if (fs.existsSync(path.join(to, 'package.json'))) continue;
+    try {
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      fs.cpSync(from, to, { recursive: true, dereference: true });
+      copied++;
+    } catch (e) {
+      log('plugin copy failed', name, e && e.message);
+    }
+  }
+  for (const name of REMOVED_PLUGINS) {
+    for (const p of [path.join(nm, name), path.join(srcRoot, name)]) {
+      try { if (fs.existsSync(p)) { fs.rmSync(p, { recursive: true, force: true }); log('removed plugin', p); } } catch (e) {}
+    }
+  }
+  const pf = path.join(USER_DIR, 'profiles', 'web', 'package.json');
+  let pkg = { name: 'dsh-profile-web', private: true };
+  try { pkg = JSON.parse(fs.readFileSync(pf, 'utf8')); } catch (e) {}
+  pkg.dsh = pkg.dsh || {};
+  pkg.dsh.profile = pkg.dsh.profile || {};
+  const bundles = (Array.isArray(pkg.dsh.profile.bundles) && pkg.dsh.profile.bundles.length
+    ? pkg.dsh.profile.bundles.slice()
+    : ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app']).filter((n) => !REMOVED_PLUGINS.includes(n));
+  let added = 0;
+  for (const name of PLUGIN_PKGS) {
+    if (bundles.indexOf(name) === -1) { bundles.push(name); added++; }
+  }
+  pkg.dsh.profile.bundles = bundles;
+  try { fs.writeFileSync(pf, JSON.stringify(pkg, null, 2)); } catch (e) { log('package.json write failed', e && e.message); }
+  log('plugins installed', copied, 'bundles added', added, 'total', bundles.length);
+}
+
+function main() {
+  log('bootstrap start', process.version, 'HOME=', HOME, 'ROOT=', ROOT);
+  try {
+    ensurePayload();
+  } catch (e) {
+    log('extract failed', e && e.stack);
+    throw e;
+  }
+
+  try {
+    patchPayloadForOhos();
+    patchResourceAddress();
+    patchSessionLink();
+    patchAttachmentOhos();
+  } catch (e) {
+    log('patch step failed', e && e.message);
+  }
+
+  // 自检：确认 OHOS 上能 dlopen sharp 原生模块并完成一次最小编码。
+  // 应用沙箱的 dlopen 只能加载包内 libs 目录，故原生库放在 HAP libs/arm64-v8a（设备侧 <bundle>/libs/arm64）。
+  try {
+    const libDirs = [];
+    try {
+      const maps = fs.readFileSync('/proc/self/maps', 'utf8');
+      for (const line of maps.split('\n')) {
+        if (line.indexOf('libnode.so') === -1) continue;
+        const m = line.match(/(\/[^\s]+\.so)/);
+        if (m) {
+          const d = path.dirname(m[1]);
+          log('maps libnode dir', d);
+          if (libDirs.indexOf(d) === -1) libDirs.push(d);
+          break;
+        }
+      }
+    } catch (e) { log('maps read failed', e && e.message); }
+    for (const d of ['/data/storage/el1/bundle/entry/libs/arm64', '/data/storage/el1/bundle/libs/arm64']) {
+      if (libDirs.indexOf(d) === -1) libDirs.push(d);
+    }
+    let sharpOk = false;
+    for (const d of libDirs) {
+      const nodePath = path.join(d, 'libsharp_ohos.so');
+      let exists = false;
+      try { exists = fs.existsSync(nodePath); } catch (e) {}
+      log('sharp candidate', nodePath, 'exists=', exists);
+      if (!exists) continue;
+      process.env.DSH_SHARP_NODE = nodePath;
+      try {
+        const sharpMod = require(path.join(ROOT, 'node_modules', 'sharp'));
+        log('sharp probe loaded', JSON.stringify(sharpMod.versions || {}));
+        sharpMod({ create: { width: 8, height: 8, channels: 3, background: { r: 255, g: 0, b: 0 } } })
+          .jpeg().toBuffer()
+          .then((b) => log('sharp probe encode ok', b.length))
+          .catch((e) => log('sharp probe encode failed', e && e.message));
+        sharpOk = true;
+        break;
+      } catch (e) {
+        log('sharp probe load failed', e && e.message);
+        log('sharp probe stack', e && e.stack);
+      }
+    }
+    if (!sharpOk) log('sharp probe: no candidate loaded');
+  } catch (e) {
+    log('sharp probe crashed', e && e.message);
+  }
+
+  try {
+    ensureUserFiles();
+  } catch (e) {
+    log('user sync failed', e && e.message);
+  }
+
+  try {
+    ensurePlugins();
+  } catch (e) {
+    log('plugin setup failed', e && e.message);
+  }
+
+  try {
+    process.chdir(ROOT);
+    log('cwd ->', process.cwd());
+  } catch (e) {
+    log('chdir failed', e && e.message);
+  }
+
+  let worker = null;
+  let startedAt = 0;
+  let stopping = false;
+  let shuttingDown = false;
+  let restarts = 0;
+
+  function startCore() {
+    if (worker) return false;
+    shuttingDown = false;
+    worker = new Worker(__filename, { stdout: true, stderr: true, env: process.env });
+    worker.stdout.pipe(process.stdout);
+    worker.stderr.pipe(process.stderr);
+    worker.on('exit', (code) => {
+      const wanted = stopping;
+      log('core worker exit', code, 'stopping=', wanted);
+      worker = null;
+      stopping = false;
+      if (!wanted && !shuttingDown) {
+        restarts++;
+        log('unexpected core exit -> restart #' + restarts + ' in 2s');
+        setTimeout(() => { if (!worker && !shuttingDown) startCore(); }, 2000);
+      }
+    });
+    worker.on('error', (e) => log('core worker error', e && e.message));
+    startedAt = Date.now();
+    return true;
+  }
+
+  async function stopCore() {
+    shuttingDown = true;
+    if (!worker) { shuttingDown = false; return false; }
+    stopping = true;
+    const w = worker;
+    try { await w.terminate(); } catch (e) {}
+    worker = null;
+    return true;
+  }
+
+  // 能力探针：OHOS 上 child_process 是否可执行系统 shell（决定 dsh 的 shell 工具能否直接用）
+  (async () => {
+    try {
+      const cp = require('node:child_process');
+      const r = cp.spawnSync('/system/bin/sh', ['-c', 'id'], { timeout: 5000, encoding: 'utf8' });
+      log('spawn probe: status=', r.status, 'err=', r.error && r.error.message, 'out=', (r.stdout || '').trim().slice(0, 80));
+    } catch (e) {
+      log('spawn probe threw', e && e.message);
+    }
+  })();
+
+  const srv = http.createServer((req, res) => {
+    const url = req.url || '/';
+    const send = (obj) => {
+      const body = JSON.stringify(obj);
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(body);
+    };
+    if (url.indexOf('/__core/status') === 0) {
+      send({ running: !!worker, startedAt, pid: process.pid });
+      return;
+    }
+    if (url.indexOf('/__core/start') === 0) {
+      const ok = startCore();
+      send({ running: !!worker, started: ok });
+      return;
+    }
+    if (url.indexOf('/__core/stop') === 0) {
+      stopCore().then((ok) => send({ running: false, stopped: ok }));
+      return;
+    }
+    send({ ok: false, hint: 'use /__core/status|start|stop' });
+  });
+
+  // 自调试通道探针：证明 dsh 运行时（node）能打通 App 内置的 8787 设备 shell 端点
+  let probeTries = 0;
+  const probeSelfDebug = () => {
+    probeTries++;
+    const req = http.get({ host: '127.0.0.1', port: 8787, path: '/info', timeout: 3000 }, (res) => {
+      let b = '';
+      res.on('data', (d) => { b += d; });
+      res.on('end', () => log('selfdebug probe ok:', b.trim()));
+    });
+    req.on('error', (e) => {
+      if (probeTries < 10) setTimeout(probeSelfDebug, 1500);
+      else log('selfdebug probe failed:', e && e.message);
+    });
+    req.on('timeout', () => req.destroy());
+  };
+  setTimeout(probeSelfDebug, 3000);
+
+  srv.on('error', (e) => log('ctl server error', e && e.message));
+  srv.listen(CTL_PORT, '127.0.0.1', () => log('control listening on', CTL_PORT));
+  startCore();
+}
+
+if (isMainThread) {
+  main();
+} else {
+  runCore().catch((e) => {
+    console.error('[dsh-ohos] core failed', e && e.stack);
+    process.exit(1);
+  });
+}

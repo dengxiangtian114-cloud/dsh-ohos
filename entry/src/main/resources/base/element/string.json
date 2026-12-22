@@ -1,0 +1,36 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "DSH"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "DSH"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "DSH"
+    },
+    {
+      "name": "app_name",
+      "value": "DSH"
+    },
+    {
+      "name": "dsh_label",
+      "value": "dsh"
+    },
+    {
+      "name": "Terminal_label",
+      "value": "Terminal"
+    },
+    {
+      "name": "TerminalAbility_desc",
+      "value": "hdc 控制台 / Terminal"
+    },
+    {
+      "name": "perm_reason",
+      "value": "用于 DSH 设备自动化、终端与文件调试"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "modelVersion": "5.0.0",
+  "description": "Please describe the basic information.",
+  "dependencies": {
+    "@fellow99/node-bridge": "0.2.0",
+    "@fellow99/node-runtime": "26.13.0"
+  },
+  "devDependencies": {},
+  "dynamicDependencies": {}
+}
