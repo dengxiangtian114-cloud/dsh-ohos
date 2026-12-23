@@ -21,7 +21,7 @@
 | 许可证 | MITNC-1.0（MIT + No Claude License，见 [LICENSE](LICENSE) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)） |
 | 最新 Release | `https://github.com/dengxiangtian114-cloud/dsh-ohos/releases/tag/v0.2.6`（Latest） |
 
-**Release v0.2.6 的 8 个资产**（与 `~/harmony-dev/dist/dsh-ohos-v0.2.6/SHA256SUMS` 一致，另含 `SHA256SUMS` 本身 700 B）：
+**Release v0.2.6 的 8 个资产**（含 `SHA256SUMS`，与 `~/harmony-dev/dist/dsh-ohos-v0.2.6/SHA256SUMS` 一致）：
 
 | 资产 | 大小 / 说明 |
 |---|---|
