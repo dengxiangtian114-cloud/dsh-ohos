@@ -1,5 +1,40 @@
 # Changelog
 
+## v0.2.6（2026-12-24）
+
+应用版本：`versionName: 0.2.6`，`versionCode: 1000007`（可从 `0.2.5 / 1000006` 及更早版本覆盖升级）。
+
+### 变更
+
+- **应用内更新支持资源比对与分块增量下载**
+  - Release 新增 `update-manifest.json`：以 v0.2.5 已签名 HAP 为基准，把 v0.2.6 HAP 切成 500 个块（1 MiB 上限，最小 16 KiB 镜像块，块用 `from` 引用设备已安装 HAP 的偏移/长度，或用 Range 从 Release 下载）。
+  - 下载前会读取设备内当前安装包 `/data/storage/el1/bundle/entry.hap`；与清单对应块 SHA-256 一致的字节直接复用，只对差异块发 HTTP Range 请求。后端不支持 Range（HTTP 200）或 Release 暂无清单时回退到 2 MiB Range 分块 / 整包下载。
+  - v0.2.5 → v0.2.6 清单统计：500 块，复用 280,051,712 字节，网络下载 3,209,922 字节（约 3.06 MiB，46 个 Range 请求），清单 69,470 字节。
+  - 新增 `tools/make-update-manifest.py` 生成清单；`tools/update-fixture/server.mjs` 支持 `MANIFEST_PATH` 与 Range 请求。
+- **下载过程可停止、继续或删除**
+  - 进度卡片新增「停止下载」「继续更新」「删除下载项」按钮：停止后保留已写入的 `.part` 文件和清单/进度断点；继续时从当前块断点续传；删除会清理 `.part` 并回到未开始状态。
+  - 每次 Range 下载带重试（3 次）与 206 校验，全部完成后再做整包 SHA-256 校验并原子重命名。
+- **更新包写入设备提速**
+  - `HdcClient.pushFile()` 改用 hdc 原生文件协议：`CMD_KERNEL_WAKEUP_SLAVETASK(12)` → `CMD_FILE_CHECK(3001)` → `CMD_FILE_BEGIN(3002)` → `CMD_FILE_DATA(3003)`（每帧 64 字节 `TransferPayload` 前缀 + 最多 448 KiB 原始数据）→ `CMD_FILE_FINISH(3004)`；取代原来每条 shell 命令只写 36 KiB base64 的方案。
+  - 原生协议失败（无 hdcd、超时、拒绝等）自动回退到 base64 分块（每 32 KiB 一条 `printf | base64 -d`），写入 `/data/local/tmp/dsh-ohos-update.hap`，再执行 `bm install -r -p`。
+- **设置界面修正**
+  - 右上角关闭按钮改为 X 图标（`sys.symbol.xmark`），并且不再在安装/下载期间禁用，任何状态都能关闭设置面板。
+  - 左下角「设置 / 浮窗 / 核心」选中态统一为蓝色；核心开关 `⏻` 图标水平垂直居中；删除「浮窗」下方的小圆点（保留开关本身变色与「核心」运行状态点）。
+
+### 模拟器验证（HarmonyOS 7.0.1，API 26，arm64）
+
+- signed HAP `dsh-ohos-v0.2.6-signed-debug.hap` 283,261,634 字节（sha256 `82c074f9c0a2dcde5660993004da753d496b5617656eedb1a117d2b29e7ff33e`）；unsigned 281,470,868 字节（sha256 `296485fb58f2b3e71d6fec2159a990b73069a98482227a213692402a3d37ebfe`）。`hdc install -r` 覆盖安装成功，`bm dump` 显示 `versionCode 1000007 / versionName 0.2.6`。
+- 设置页：X 关闭按钮、蓝色底栏选中态、核心居中图标、浮窗开关无小点显示正常；下载/暂停/继续/删除按钮在进度卡片中正确出现并生效。
+- 增量更新（限速夹具，mock v0.2.7）：500 块中复用设备内块 267.7 MiB，实际下载 2.4 MiB（48 个 Range 请求）；期间多次停止→继续（`.part` 持续增长、显示已暂停/暂停进度），停止→删除清理 `.part` 并显示「已删除下载项」；最终整包 SHA-256 校验一致并进入安装阶段。
+- 设备内传输：模拟器无 `hdcd`，用本地 mock hdcd 验证原生 `pushFile`（WAKEUP→CHECK→BEGIN→DATA→FINISH，2048 字节假目标，上传 SHA-256 与目标一致，随后 `bm install -r -p` 应答）；以 `--reject-file` 验证自动回退 base64 写入同样成功。真机 `hdcd` 原生文件协议待真机回归。
+- 原生构建：`hvigorw --mode module -p product=default -p buildMode=debug -p module=entry@default assembleHap --no-daemon` BUILD SUCCESSFUL；仅 `getContext` 弃用与 sourceMapsPath 警告。
+
+### 说明
+
+- payload、用户种子、native-libs 内容与 v0.2.5 相同（native-libs 仅按 v0.2.6 改名重发）；opencode-go 离线包沿用 v0.2.4。
+- Release 资产从 7 个增至 8 个（新增 `update-manifest.json`）。设备端必须是 v0.2.6 才能消费清单；v0.2.5 旧更新器仍能正常识别 signed HAP 并升级。
+- 模拟器中的测试更新文件和 mock 进程均已清理；`update-fixture` / mock HAP 不提交、不发布。
+
 ## v0.2.5（2026-12-24）
 
 应用版本：`versionName: 0.2.5`，`versionCode: 1000006`（可从 `0.2.4 / 1000005` 及更早版本覆盖升级）。

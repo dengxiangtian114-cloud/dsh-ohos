@@ -16,7 +16,7 @@ import { setPipEnabled } from '../agent/PipNote';
 import { LaunchDefaults, loadLaunchDefaults, savePipLaunchDefault, saveCoreLaunchDefault } from '../agent/LaunchDefaults';
 import { Terminal } from './Terminal';
 import { MarkdownReader } from './MarkdownReader';
-import { UpdateManager, UPDATE_SOURCES, UpdateCheckResult, UpdateSource, InstallOutcome, UpdateProgress } from '../agent/UpdateManager';
+import { UpdateManager, UPDATE_SOURCES, UpdateCheckResult, UpdateSource, InstallOutcome, UpdateProgress, UpdateControl } from '../agent/UpdateManager';
 
 const TAG: string = 'DshShell';
 const PORT: string = '3081';
@@ -89,6 +89,7 @@ struct Shell {
   private tryAt: number = 0;
   private retryTimer: number = -1;
   private lastUpdate: UpdateCheckResult | null = null;
+  private updateControl: UpdateControl | null = null;
 
   aboutToAppear(): void {
     const ctx = getContext(this) as common.UIAbilityContext;
@@ -306,7 +307,8 @@ struct Shell {
       total: 0,
       speed: 0,
       speedLabel: '当前下载速度',
-      percent: 0
+      percent: 0,
+      stoppable: false
     };
   }
 
@@ -357,29 +359,37 @@ struct Shell {
       total: info.assetSize,
       speed: 0,
       speedLabel: '当前下载速度',
-      percent: 0
+      percent: 0,
+      stoppable: false
     };
+    const control: UpdateControl = new UpdateControl();
+    this.updateControl = control;
     const ctx = getContext(this) as common.UIAbilityContext;
     UpdateManager.install(ctx, info, (p: UpdateProgress) => {
       this.updateProgress = p;
-    }).then((o: InstallOutcome) => {
+    }, control).then((o: InstallOutcome) => {
       this.installing = false;
+      this.updateControl = null;
       this.updateMessage = o.message;
       const cur: UpdateProgress = this.updateProgress;
       this.updateProgress = {
-        step: o.ok ? '安装完成' : '更新停止',
+        step: o.ok ? '安装完成' : (o.deleted === true ? '已删除下载项' : '更新停止'),
         detail: o.ok ? '重新打开应用以使用新版本' : o.message,
         downloaded: cur.downloaded,
         total: cur.total,
         speed: 0,
         speedLabel: cur.speedLabel,
-        percent: o.ok ? 100 : cur.percent
+        percent: o.ok ? 100 : cur.percent,
+        reused: cur.reused,
+        network: cur.network,
+        stoppable: false
       };
       if (o.ok) {
         this.updateAvailable = false;
       }
     }).catch((err: Error) => {
       this.installing = false;
+      this.updateControl = null;
       this.updateMessage = '更新失败：' + err.message;
       const cur: UpdateProgress = this.updateProgress;
       this.updateProgress = {
@@ -389,9 +399,68 @@ struct Shell {
         total: cur.total,
         speed: 0,
         speedLabel: cur.speedLabel,
-        percent: cur.percent
+        percent: cur.percent,
+        reused: cur.reused,
+        network: cur.network,
+        stoppable: false
       };
     });
+  }
+
+  /** 停止下载（保留 .part 分块文件，可继续） */
+  private stopUpdate(): void {
+    const c: UpdateControl | null = this.updateControl;
+    if (c === null || !this.installing) {
+      return;
+    }
+    c.pause();
+    const cur: UpdateProgress = this.updateProgress;
+    this.updateProgress = {
+      step: '已暂停',
+      detail: '下载已停止：可点击“继续更新”从断点继续，或点击“删除下载项”清理已下载部分。',
+      downloaded: cur.downloaded,
+      total: cur.total,
+      speed: 0,
+      speedLabel: cur.speedLabel,
+      percent: cur.percent,
+      reused: cur.reused,
+      network: cur.network,
+      stoppable: true
+    };
+    this.updateMessage = '已停止下载，可继续更新或删除下载项。';
+  }
+
+  /** 从暂停处继续下载 */
+  private resumeUpdate(): void {
+    const c: UpdateControl | null = this.updateControl;
+    if (c === null || !this.installing) {
+      return;
+    }
+    c.resume();
+    const cur: UpdateProgress = this.updateProgress;
+    this.updateProgress = {
+      step: '正在下载更新包',
+      detail: '正在继续下载，从已完成的分块边界恢复…',
+      downloaded: cur.downloaded,
+      total: cur.total,
+      speed: 0,
+      speedLabel: cur.speedLabel,
+      percent: cur.percent,
+      reused: cur.reused,
+      network: cur.network,
+      stoppable: true
+    };
+    this.updateMessage = '继续下载更新…';
+  }
+
+  /** 删除已下载的更新项（删除 .part，并结束本次更新） */
+  private deleteUpdate(): void {
+    const c: UpdateControl | null = this.updateControl;
+    if (c === null) {
+      return;
+    }
+    c.cancel();
+    this.updateMessage = '正在删除已下载的更新项…';
   }
 
   private openRepo(): void {
@@ -465,24 +534,20 @@ struct Shell {
   @Builder
   pipSwitch() {
     Column({ space: 6 }) {
-      Stack() {
-        Column()
-          .width(44)
-          .height(44)
-          .borderRadius(22)
-          .backgroundColor(this.pipOn ? '#E8F7EC' : '#F0F0F2')
+      Row() {
         Text('▣')
-          .fontSize(19)
-          .fontColor(this.pipOn ? '#1F9D3A' : '#8A8A8E')
+          .fontSize(20)
+          .fontColor(this.pipOn ? '#0A59F7' : '#8A8A8E')
       }
+      .width(44)
+      .height(44)
+      .borderRadius(22)
+      .justifyContent(FlexAlign.Center)
+      .alignItems(VerticalAlign.Center)
+      .backgroundColor(this.pipOn ? '#E9F1FF' : '#F0F0F2')
       Text(this.pipOn ? '浮窗 开' : '浮窗 关')
         .fontSize(11)
-        .fontColor(this.pipOn ? '#1F9D3A' : '#8A8A8E')
-      Column()
-        .width(5)
-        .height(5)
-        .borderRadius(3)
-        .backgroundColor(this.pipOn ? '#34C759' : '#C7C7CC')
+        .fontColor(this.pipOn ? '#0A59F7' : '#8A8A8E')
     }
     .width('100%')
     .height(96)
@@ -502,24 +567,25 @@ struct Shell {
       this.pipSwitch()
 
       Column({ space: 6 }) {
-        Stack() {
-          Column()
-            .width(44)
-            .height(44)
-            .borderRadius(22)
-            .backgroundColor(this.coreOn ? '#E8F7EC' : '#F0F0F2')
-          Text('⏻')
-            .fontSize(19)
-            .fontColor(this.coreOn ? '#1F9D3A' : '#8A8A8E')
+        Row() {
+          SymbolGlyph($r('sys.symbol.power'))
+            .fontSize(22)
+            .fontColor([this.coreOn ? '#0A59F7' : '#8A8A8E'])
         }
+        .width(44)
+        .height(44)
+        .borderRadius(22)
+        .justifyContent(FlexAlign.Center)
+        .alignItems(VerticalAlign.Center)
+        .backgroundColor(this.coreOn ? '#E9F1FF' : '#F0F0F2')
         Text(this.coreOn ? '核心 开' : '核心 关')
           .fontSize(11)
-          .fontColor(this.coreOn ? '#1F9D3A' : '#8A8A8E')
+          .fontColor(this.coreOn ? '#0A59F7' : '#8A8A8E')
         Column()
           .width(5)
           .height(5)
           .borderRadius(3)
-          .backgroundColor(this.coreOn && this.coreAlive ? '#34C759' : '#C7C7CC')
+          .backgroundColor(this.coreOn && this.coreAlive ? '#0A59F7' : '#C7C7CC')
       }
       .width('100%')
       .height(96)
@@ -572,15 +638,50 @@ struct Shell {
           .lineHeight(17)
       }
 
-      Text(`总下载量：${this.updateProgress.total > 0 ? formatBytes(this.updateProgress.total) : '获取中…'}`)
+      Text(`${this.updateProgress.reused !== undefined ? '更新包大小' : '总下载量'}：${this.updateProgress.total > 0 ? formatBytes(this.updateProgress.total) : '获取中…'}`)
         .fontSize(12)
         .fontColor('#3C3C43')
-      Text(`已下载量：${formatBytes(this.updateProgress.downloaded)}（${Math.round(this.updateProgress.percent)}%）`)
+      Text(`${this.updateProgress.reused !== undefined ? '已处理量' : '已下载量'}：${formatBytes(this.updateProgress.downloaded)}（${Math.round(this.updateProgress.percent)}%）`)
         .fontSize(12)
         .fontColor('#3C3C43')
+      if (this.updateProgress.reused !== undefined || this.updateProgress.network !== undefined) {
+        Text(`复用本机：${formatBytes(this.updateProgress.reused !== undefined ? this.updateProgress.reused : 0)} · 实际下载：${formatBytes(this.updateProgress.network !== undefined ? this.updateProgress.network : 0)}`)
+          .fontSize(12)
+          .fontColor('#0A59F7')
+      }
       Text(`${this.updateProgress.speedLabel}：${formatSpeed(this.updateProgress.speed)}`)
         .fontSize(12)
         .fontColor('#3C3C43')
+
+      if (this.installing && this.updateProgress.stoppable === true) {
+        Row({ space: 10 }) {
+          if (this.updateProgress.step === '已暂停') {
+            Button('继续更新')
+              .layoutWeight(1)
+              .height(38)
+              .fontSize(14)
+              .backgroundColor('#0A59F7')
+              .fontColor(Color.White)
+              .onClick(() => this.resumeUpdate())
+            Button('删除下载项')
+              .layoutWeight(1)
+              .height(38)
+              .fontSize(14)
+              .fontColor('#D93025')
+              .backgroundColor('#FDECEA')
+              .onClick(() => this.deleteUpdate())
+          } else {
+            Button('停止下载')
+              .layoutWeight(1)
+              .height(38)
+              .fontSize(14)
+              .fontColor('#5B5B60')
+              .backgroundColor('#E6E8EC')
+              .onClick(() => this.stopUpdate())
+          }
+        }
+        .width('100%')
+      }
     }
     .width('100%')
     .padding(12)
@@ -597,9 +698,7 @@ struct Shell {
         .height('100%')
         .backgroundColor('#66000000')
         .onClick(() => {
-          if (!this.installing) {
-            this.settingsOpen = false;
-          }
+          this.settingsOpen = false;
         })
 
       Column() {
@@ -617,15 +716,17 @@ struct Shell {
 
           Blank()
 
-          Button('关闭')
-            .height(34)
-            .fontSize(13)
-            .fontColor('#3C3C43')
-            .backgroundColor('#F0F0F2')
-            .enabled(!this.installing)
-            .onClick(() => {
-              this.settingsOpen = false;
-            })
+          Button({ type: ButtonType.Circle }) {
+            SymbolGlyph($r('sys.symbol.xmark'))
+              .fontSize(18)
+              .fontColor(['#3C3C43'])
+          }
+          .width(40)
+          .height(40)
+          .backgroundColor('#F0F0F2')
+          .onClick(() => {
+            this.settingsOpen = false;
+          })
         }
         .width('100%')
         .padding({ left: 24, right: 24, top: 20, bottom: 14 })

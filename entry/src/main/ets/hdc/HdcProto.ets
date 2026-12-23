@@ -19,6 +19,14 @@ export const CMD_SHELL_INIT: number = 2000;
 export const CMD_SHELL_DATA: number = 2001;
 export const CMD_HEARTBEAT: number = 5000;
 
+// 文件传输（src/common/define_enum.h；daemon 侧 HdcFile 任务）
+export const CMD_KERNEL_WAKEUP_SLAVETASK: number = 12;
+export const CMD_FILE_INIT: number = 3000;
+export const CMD_FILE_CHECK: number = 3001;
+export const CMD_FILE_BEGIN: number = 3002;
+export const CMD_FILE_DATA: number = 3003;
+export const CMD_FILE_FINISH: number = 3004;
+
 export const VCODE: number = 9;
 
 // ---- 认证类型 ----
@@ -124,6 +132,60 @@ export function packFrame(ch: number, cmd: number, data: number[]): Uint8Array {
   out[9] = (data.length >>> 8) & 0xFF;
   out[10] = data.length & 0xFF;
   return u8(out.concat(prot).concat(data));
+}
+
+/** 大数据帧：避免 number[] 逐字节拷贝（11B 帧头 + protobuf 头 + 裸 data） */
+export function packFrameBytes(ch: number, cmd: number, data: Uint8Array): Uint8Array {
+  const prot: number[] = pU32(1, ch).concat(pU32(2, cmd)).concat(pU32(3, 0)).concat(pU32(4, VCODE));
+  const hs: number = prot.length;
+  const n: number = data.length;
+  const out: Uint8Array = new Uint8Array(11 + hs + n);
+  out[0] = 0x48;
+  out[1] = 0x57;
+  out[2] = 0x00;
+  out[3] = 0x00;
+  out[4] = 0x01;
+  out[5] = (hs >> 8) & 0xFF;
+  out[6] = hs & 0xFF;
+  out[7] = (n >>> 24) & 0xFF;
+  out[8] = (n >>> 16) & 0xFF;
+  out[9] = (n >>> 8) & 0xFF;
+  out[10] = n & 0xFF;
+  for (let i = 0; i < hs; i++) {
+    out[11 + i] = prot[i];
+  }
+  out.set(data, 11 + hs);
+  return out;
+}
+
+// ---- hdc 文件传输（native HdcFile）----
+
+/** TransferConfig：字段顺序/类型须与 transfer.h 完全一致（所有字段都写，包括 0/空串） */
+export function packTransferConfig(fileSize: number, path: string): number[] {
+  return pU32(1, fileSize)
+    .concat(pU32(2, 0))
+    .concat(pU32(3, 0))
+    .concat(pStr(4, ''))
+    .concat(pStr(5, path))
+    .concat(pStr(6, ''))
+    .concat(pU32(7, 0))
+    .concat(pU32(8, 0))
+    .concat(pU32(9, 0))
+    .concat(pStr(10, ''))
+    .concat(pStr(11, ''))
+    .concat(pStr(12, ''))
+    .concat(pStr(13, ''));
+}
+
+/** TransferPayload 序列化后拷进 64 字节前缀（C++ payloadPrefixReserve，尾部含 \0，其余补 0） */
+export function packTransferPayloadPrefix(index: number, size: number): Uint8Array {
+  const head: number[] = pU32(1, index).concat(pU32(2, 0)).concat(pU32(3, size)).concat(pU32(4, size));
+  const out: Uint8Array = new Uint8Array(64);
+  const n: number = head.length < 63 ? head.length : 63;
+  for (let i = 0; i < n; i++) {
+    out[i] = head[i];
+  }
+  return out;
 }
 
 // ---- protobuf 解析 ----

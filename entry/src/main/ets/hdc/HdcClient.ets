@@ -18,9 +18,11 @@ import { util } from '@kit.ArkTS';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import {
-  AUTH_NONE, AUTH_OK, AUTH_PUBLICKEY, AUTH_SIGNATURE, CMD_CHANNEL_CLOSE, CMD_ECHO_RAW, CMD_HANDSHAKE,
-  CMD_HEARTBEAT, CMD_SHELL_DATA, CMD_SHELL_INIT, CMD_UNITY_EXECUTE, Handshake, HDC_VER, hex, packFrame,
-  parseFrameHead, parseHandshake, parseTlv, pBytes, pStr, pU32, Pb, toArr, tlv, u8, utf8, fromUtf8
+  AUTH_NONE, AUTH_OK, AUTH_PUBLICKEY, AUTH_SIGNATURE, CMD_CHANNEL_CLOSE, CMD_ECHO_RAW, CMD_FILE_BEGIN,
+  CMD_FILE_CHECK, CMD_FILE_DATA, CMD_FILE_FINISH, CMD_HANDSHAKE, CMD_HEARTBEAT, CMD_KERNEL_WAKEUP_SLAVETASK,
+  CMD_SHELL_DATA, CMD_SHELL_INIT, CMD_UNITY_EXECUTE, Handshake, HDC_VER, hex, packFrame, packFrameBytes,
+  packTransferConfig, packTransferPayloadPrefix, parseFrameHead, parseHandshake, parseTlv, pBytes, pStr, pU32, Pb,
+  toArr, tlv, u8, utf8, fromUtf8
 } from './HdcProto';
 
 export type LogFn = (line: string) => void;
@@ -387,6 +389,20 @@ export class HdcClient {
     });
   }
 
+  /** 大帧发送（带 TCP 背压等待）：成功 true，连接断了或 send 失败 false */
+  private sendFrameBytes(ch: number, cmd: number, data: Uint8Array): Promise<boolean> {
+    if (!this.live) {
+      return Promise.resolve(false);
+    }
+    const ab: ArrayBuffer = packFrameBytes(ch, cmd, data).buffer as ArrayBuffer;
+    return this.tcp.send({ data: ab }).then(() => {
+      return true;
+    }).catch((e: BusinessError) => {
+      this.log('send failed ' + e.code + ' ' + e.message);
+      return false;
+    });
+  }
+
   private onData(u: Uint8Array): void {
     for (let i = 0; i < u.length; i++) {
       this.rx.push(u[i]);
@@ -548,6 +564,191 @@ export class HdcClient {
       first = false;
     }
     return true;
+  }
+
+  /**
+   * 原生 hdc 文件传输（HdcFile 协议：WAKEUP → CHECK → BEGIN → DATA×N → FINISH），不走 shell/base64。
+   * 对端声明大缓冲时每帧 448KB，是 base64 分片（约 36KB）的十倍以上，且无 shell 往返开销。
+   */
+  async pushFile(localPath: string, remotePath: string,
+    onProgress?: (sent: number, total: number) => void): Promise<ExecResult> {
+    const t0: number = Date.now();
+    if (!this.loggedIn || !this.live) {
+      const m: string = await this.connect();
+      if (m !== 'OK') {
+        return { ok: false, out: 'reconnect failed: ' + m, ms: 0 };
+      }
+    }
+    let total: number = 0;
+    try {
+      total = fs.statSync(localPath).size;
+    } catch (e) {
+      const err: BusinessError = e as BusinessError;
+      return { ok: false, out: 'stat local failed: ' + err.message, ms: 0 };
+    }
+    const ch: number = this.chSeq++;
+    let begin: Uint8Array | null = null;
+    let finishFlag: number = -1;
+    let closed: boolean = false;
+    let waiters: Array<() => void> = [];
+    const wake = (): void => {
+      const ws: Array<() => void> = waiters.splice(0, waiters.length);
+      for (let i = 0; i < ws.length; i++) {
+        ws[i]();
+      }
+    };
+    const waitCond = (cond: () => boolean, ms: number): Promise<boolean> => {
+      return new Promise<boolean>((resolve) => {
+        if (cond()) {
+          resolve(true);
+          return;
+        }
+        let done: boolean = false;
+        const timer: number = setTimeout(() => {
+          if (!done) {
+            done = true;
+            resolve(false);
+          }
+        }, ms);
+        waiters.push(() => {
+          if (!done && cond()) {
+            done = true;
+            clearTimeout(timer);
+            resolve(true);
+          }
+        });
+      });
+    };
+    const finish = (ok: boolean, msg: string): ExecResult => {
+      this.cbMap.delete(ch);
+      return { ok: ok, out: msg, ms: Date.now() - t0 };
+    };
+    this.cbMap.set(ch, (cmd: number, data: Uint8Array) => {
+      if (cmd === CMD_FILE_BEGIN) {
+        begin = u8(toArr(data));
+        wake();
+      } else if (cmd === CMD_FILE_FINISH) {
+        finishFlag = data.length > 0 ? data[0] : 0;
+        wake();
+      } else if (cmd === CMD_CHANNEL_CLOSE) {
+        closed = true;
+        wake();
+      }
+    });
+    this.sendFrame(ch, CMD_KERNEL_WAKEUP_SLAVETASK, []);
+    this.sendFrame(ch, CMD_FILE_CHECK, packTransferConfig(total, remotePath));
+    const gotBegin: boolean = await waitCond(() => begin !== null || closed, 5000);
+    if (!gotBegin) {
+      this.sendFrame(ch, CMD_CHANNEL_CLOSE, [0x31]);
+      return finish(false, 'file begin timeout');
+    }
+    const flags: Uint8Array | null = begin as Uint8Array | null;
+    if (flags === null) {
+      return finish(false, 'file channel closed before begin');
+    }
+    const huge: boolean = flags.length >= 8 && (flags[0] & 1) === 1;
+    const maxChunk: number = huge ? 448 * 1024 : 48 * 1024;
+    this.log('pushFile ' + total + 'B ch=' + ch + ' huge=' + huge + ' chunk=' + maxChunk);
+    let fd: number = -1;
+    try {
+      fd = fs.openSync(localPath, fs.OpenMode.READ_ONLY).fd;
+      let off: number = 0;
+      while (off < total) {
+        if (closed || !this.live) {
+          return finish(false, 'file channel closed while sending at ' + off);
+        }
+        let n: number = total - off;
+        if (n > maxChunk) {
+          n = maxChunk;
+        }
+        const buf: ArrayBuffer = new ArrayBuffer(n);
+        const got: number = fs.readSync(fd, buf, { offset: 0, length: n });
+        if (got !== n) {
+          return finish(false, 'local read short ' + got + '/' + n);
+        }
+        const payload: Uint8Array = new Uint8Array(64 + got);
+        payload.set(packTransferPayloadPrefix(off, got), 0);
+        payload.set(new Uint8Array(buf), 64);
+        const sentOk: boolean = await this.sendFrameBytes(ch, CMD_FILE_DATA, payload);
+        if (!sentOk) {
+          return finish(false, 'data send failed at ' + off);
+        }
+        off += got;
+        if (onProgress !== undefined) {
+          onProgress(off, total);
+        }
+      }
+    } catch (e) {
+      const err: BusinessError = e as BusinessError;
+      this.sendFrame(ch, CMD_CHANNEL_CLOSE, [0x31]);
+      return finish(false, 'file send error ' + err.message);
+    } finally {
+      if (fd >= 0) {
+        fs.closeSync(fd);
+      }
+    }
+    const gotFinish: boolean = await waitCond(() => finishFlag >= 0 || closed, 60000);
+    if (!gotFinish || finishFlag !== 1) {
+      this.sendFrame(ch, CMD_CHANNEL_CLOSE, [0x31]);
+      return finish(false, 'file finish timeout/err flag=' + finishFlag + ' closed=' + closed);
+    }
+    const ack: boolean = await this.sendFrameBytes(ch, CMD_FILE_FINISH, new Uint8Array([0]));
+    if (ack) {
+      await waitCond(() => closed, 5000);
+    }
+    return finish(ack, 'file sent offset=' + total + ' closed=' + closed);
+  }
+
+  /**
+   * 原生 hdc 文件协议失败时的兼容回退：shell + base64 分块写入。
+   * 每块 32 KiB 原始数据对应约 43.7 KiB base64，一条 exec 命令写完，避免旧实现每块拆成多条命令。
+   */
+  async pushFileFallback(localPath: string, remotePath: string,
+    onProgress?: (sent: number, total: number) => void): Promise<ExecResult> {
+    const t0: number = Date.now();
+    let total: number = 0;
+    try {
+      total = fs.statSync(localPath).size;
+    } catch (e) {
+      const err: BusinessError = e as BusinessError;
+      return { ok: false, out: 'stat local failed: ' + err.message, ms: 0 };
+    }
+    const trunc: ExecResult = await this.exec(': > ' + this.shq(remotePath), 30000);
+    if (!trunc.ok) {
+      return { ok: false, out: 'truncate remote failed: ' + trunc.out, ms: Date.now() - t0 };
+    }
+    let fd: number = -1;
+    try {
+      fd = fs.openSync(localPath, fs.OpenMode.READ_ONLY).fd;
+      const b64: util.Base64Helper = new util.Base64Helper();
+      let off: number = 0;
+      while (off < total) {
+        const n: number = Math.min(32768, total - off);
+        const buf: ArrayBuffer = new ArrayBuffer(n);
+        const got: number = fs.readSync(fd, buf, { offset: 0, length: n });
+        if (got !== n) {
+          return { ok: false, out: 'local read short ' + got + '/' + n, ms: Date.now() - t0 };
+        }
+        const piece: string = b64.encodeToStringSync(new Uint8Array(buf));
+        const cmd: string = 'printf %s ' + this.shq(piece) + ' | base64 -d >> ' + this.shq(remotePath);
+        const r: ExecResult = await this.exec(cmd, 60000);
+        if (!r.ok) {
+          return { ok: false, out: 'base64 write failed at ' + off + ': ' + r.out, ms: Date.now() - t0 };
+        }
+        off += n;
+        if (onProgress !== undefined) {
+          onProgress(off, total);
+        }
+      }
+      return { ok: true, out: 'file sent(base64) offset=' + total, ms: Date.now() - t0 };
+    } catch (e) {
+      const err: BusinessError = e as BusinessError;
+      return { ok: false, out: 'base64 push error: ' + err.message, ms: Date.now() - t0 };
+    } finally {
+      if (fd >= 0) {
+        fs.closeSync(fd);
+      }
+    }
   }
 
   // ---------------- 一次性 pty（等价 `hdc shell <cmd>`，但走真 tty） ----------------
