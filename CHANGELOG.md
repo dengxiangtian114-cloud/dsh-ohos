@@ -1,5 +1,33 @@
 # Changelog
 
+## v0.2.5（2026-12-24）
+
+应用版本：`versionName: 0.2.5`，`versionCode: 1000006`（可从 `0.2.4 / 1000005` 及更早版本覆盖升级）。
+
+### 变更
+
+- **内置 DSH 升级到 `@deepseek-ai/dsh@0.4.0-alpha.1`**
+  - 重新生成 OHOS payload：`dsh-payload-0.4.0-alpha.1-ohos-arm64.tar.gz`（110,316,398 字节，42,889 个文件）；保留原有 `sharp`/`libvips` OHOS dlopen 补丁、`node-addon-require-builtin` JS fallback、`node-addon-system` flock 补丁等；继续裁掉 macOS/Windows 专用二进制及多余的 `@deepseek-ai/dsh` 包层。
+  - 用户种子 `profiles/web/compatibility.json` 增加 `0.4.0-alpha.1`（与 `0.3.0-rc.4` 并列），种子 `cordis.patch.yml` 版本声明同步更新。
+  - 修复 `dsh-session-persistence-jsonl` 在 0.4.0 中 `node:fs/promises` 导入新增 `rename` 导致 `link → copy` 补丁失配：`patchSessionLink()` 改为根据实际导入符号动态生成 shim，仍幂等。
+- **设置新增「启动默认」**
+  - 新增 `entry/src/main/ets/agent/LaunchDefaults.ets`：设置面板的「默认开启浮窗」「默认开启 dsh 核心」相互独立，写入 `files/.pip_default` / `files/.core_default`（缺失时默认开启；浮窗回退读取旧 `.pip_enabled`），下次打开应用生效。
+  - 侧栏「浮窗」「核心」开关改为只控制当前会话，不再写回启动默认值；核心默认关闭时显示「核心已关闭 / 点击左侧「核心」开关即可启动」，会话内点击侧栏核心可在未启动 runtime 时手动拉起。
+- **设置入口图标扁平化**
+  - 左下角设置入口由 emoji 齿轮改为 `SymbolGlyph($r('sys.symbol.gearshape'))` 的 44×44 扁平圆角图标，激活/未激活配色与其他侧栏入口一致。
+
+### 模拟器验证（HarmonyOS 7.0.1，API 26，arm64）
+
+- 构建：signed `entry-default-signed.hap` 283,164,010 B；unsigned `entry-default-unsigned.hap` 281,384,170 B。`hdc install -r` 覆盖安装成功，`bm dump` 显示 `versionCode 1000006 / versionName 0.2.5`。
+- 冷启动日志：`bootstrap start v26.13.0`、解包 42,889 个文件、`sharp probe loaded {"vips":"8.18.7","sharp":"0.35.5"}`、`plugins installed 3 bundles added 0 total 6`、`core worker thread 1 up v26.13.0`、`runCli settled`；DSH UI 正常加载，设置面板显示 `dsh-ohos v0.2.5`。
+- 启动默认实测：设置中关闭两项 → 重启后侧栏「浮窗 关 / 核心 关」、页面「核心已关闭」、`node.log` 无新增；会话内手动开核心与浮窗正常加载，重启又恢复为默认关闭；设置中恢复开启 → 重启后「浮窗 开 / 核心 开」且核心自动启动。
+- 插件页（含「发现」tab）、更新检测（当前 v0.2.5）与扁平设置图标显示正常；hilog 仅见模拟器 Chromium Skia `version '450' is not supported` 噪声。
+
+### 说明
+
+- payload 与用户种子内容更新；`dsh-native-libs-v0.2.5-arm64.tar.gz` 内容与 v0.2.4 相同（仅改名）；`dsh-opencode-go-0.7.4-ohos-bundle.tgz` 沿用 v0.2.4 资产。
+- `0.4.0-alpha.1` 为上游预览版，首次启动会显示 DSH 的「预览版说明」弹窗。
+
 ## v0.2.4（2026-12-23）
 
 应用版本：`versionName: 0.2.4`，`versionCode: 1000005`（可从 `0.2.3 / 1000004` 及更早版本覆盖升级）。

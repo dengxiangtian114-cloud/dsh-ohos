@@ -235,10 +235,14 @@ function patchSessionLink() {
     if (!fs.existsSync(f)) return;
     let src = fs.readFileSync(f, 'utf8');
     if (src.indexOf('OHOS_LINK_SHIM') !== -1) return;
-    const imp = 'import { link, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rm, stat, truncate } from "node:fs/promises";';
-    if (src.indexOf(imp) === -1) { log('link patch: import anchor not found'); return; }
+    const imp = 'import { link, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, stat, truncate } from "node:fs/promises";';
+    const impRe = /^import \{ ([^}]*\blink\b[^}]*) \} from "node:fs\/promises";$/m;
+    const m = impRe.exec(src);
+    if (src.indexOf(imp) === -1 && !m) { log('link patch: import anchor not found'); return; }
+    const names = (m ? m[1] : '').split(',').map((s) => s.trim()).filter((n) => n && n !== 'link');
+    if (m) for (const extra of ['copyFile', 'lstat']) if (names.indexOf(extra) === -1) names.push(extra);
     const lines = [
-      'import { copyFile, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rm, stat, truncate } from "node:fs/promises";',
+      'import { ' + (m ? names.sort().join(', ') : 'copyFile, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rm, stat, truncate') + ' } from "node:fs/promises";',
       '/* OHOS_LINK_SHIM */',
       'const link = async (from, to) => {',
       '  let exists = false;',
@@ -247,7 +251,7 @@ function patchSessionLink() {
       '  await copyFile(from, to);',
       '};',
     ];
-    src = src.replace(imp, lines.join('\n'));
+    src = src.replace(m ? m[0] : imp, () => lines.join('\n'));
     fs.writeFileSync(f, src);
     log('link patch applied');
   } catch (e) {

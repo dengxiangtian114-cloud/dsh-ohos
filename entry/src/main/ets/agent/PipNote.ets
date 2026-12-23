@@ -170,11 +170,14 @@ export function setPipListener(l: PipListener | null): void {
   gListener = l;
 }
 
-/** 启动时从 ${filesDir}/.pip_enabled 恢复浮窗开关（缺省开） */
+/** 启动时从 ${filesDir}/.pip_default 恢复浮窗启动默认（缺省回退旧版 .pip_enabled，再缺省为开） */
 export function loadPipEnabled(filesDir: string): boolean {
   try {
     if (filesDir.length > 0) {
-      const p: string = filesDir + '/.pip_enabled';
+      let p: string = filesDir + '/.pip_default';
+      if (!fs.accessSync(p)) {
+        p = filesDir + '/.pip_enabled';
+      }
       if (fs.accessSync(p)) {
         const s: string = fs.readTextSync(p).trim();
         gEnabled = s !== '0';

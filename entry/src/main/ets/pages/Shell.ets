@@ -12,7 +12,8 @@ import { webview } from '@kit.ArkWeb';
 import { http } from '@kit.NetworkKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { AA_URL, AA_BOOT_JS } from '../common/AaScripts';
-import { isPipEnabled, savePipEnabled, setPipEnabled } from '../agent/PipNote';
+import { setPipEnabled } from '../agent/PipNote';
+import { LaunchDefaults, loadLaunchDefaults, savePipLaunchDefault, saveCoreLaunchDefault } from '../agent/LaunchDefaults';
 import { Terminal } from './Terminal';
 import { MarkdownReader } from './MarkdownReader';
 import { UpdateManager, UPDATE_SOURCES, UpdateCheckResult, UpdateSource, InstallOutcome, UpdateProgress } from '../agent/UpdateManager';
@@ -46,9 +47,11 @@ function formatSpeed(bps: number): string {
 struct Shell {
   @State pane: number = 0;             // 0 = dsh-ohos, 1 = Agents Anywhere, 2 = Terminal
   @State termMounted: boolean = false; // 首次打开 Terminal 后才挂载，之后仅切显隐（保留日志与 shell 状态）
-  @State coreOn: boolean = true;
+  @State coreOn: boolean = true;      // 当前会话的核心开关
   @State coreAlive: boolean = false;
-  @State pipOn: boolean = true;
+  @State pipOn: boolean = true;       // 当前会话的浮窗开关
+  @State pipDefaultOn: boolean = true;  // 每次打开 App 时的浮窗默认（设置面板配置）
+  @State coreDefaultOn: boolean = true; // 每次打开 App 时的核心默认（设置面板配置）
   @State pageState: string = 'booting';
   @State dshUrl: string = 'about:blank';
   @State dbg: string = '';
@@ -88,9 +91,19 @@ struct Shell {
   private lastUpdate: UpdateCheckResult | null = null;
 
   aboutToAppear(): void {
-    this.pipOn = isPipEnabled();
+    const ctx = getContext(this) as common.UIAbilityContext;
+    const launch: LaunchDefaults = loadLaunchDefaults(ctx.filesDir);
+    this.pipDefaultOn = launch.pip;
+    this.coreDefaultOn = launch.core;
+    this.pipOn = launch.pip;
+    setPipEnabled(launch.pip);
+    this.coreOn = launch.core;
+    if (this.coreOn) {
+      this.bootCore();
+    } else {
+      this.pageState = 'stopped';
+    }
     this.currentVersion = UpdateManager.currentVersion();
-    this.bootCore();
     this.timer = setInterval(() => this.poll(), 1200);
     this.probeTimer = setInterval(() => this.probe(), 8000);
   }
@@ -220,14 +233,16 @@ struct Shell {
       });
   }
 
-  /** 第三个按键：核心开关（可反复切换，不再退出 App） */
+  /** 第三个按键：核心开关（可反复切换，不再退出 App；仅影响当前会话） */
   private toggleCore(): void {
     if (this.coreOn) {
       this.coreOn = false;
       this.coreAlive = false;
       this.loaded = false;
       this.pageState = 'stopped';
-      this.coreCtl('stop');
+      if (this.rt.isRunning()) {
+        this.coreCtl('stop');
+      }
       try {
         this.dshCtl.loadUrl('about:blank');
       } catch (e) {}
@@ -237,20 +252,42 @@ struct Shell {
       this.pageState = 'starting';
       this.t0 = Date.now();
       this.tryUrl = '';
-      this.coreCtl('start');
+      if (this.rt.isRunning()) {
+        this.coreCtl('start');
+      } else {
+        // 启动时默认关闭核心的情况下运行时还没拉起：这里首次拉起
+        this.started = false;
+        this.bootCore();
+      }
     }
   }
 
-  /** 浮窗开关：控制后台画中画卡片是否自动拉起（持久化到 filesDir/.pip_enabled） */
+  /** 浮窗开关：只切换当前会话是否自动拉起画中画卡片；启动默认在设置面板配置 */
   private togglePip(): void {
     const next: boolean = !this.pipOn;
     this.pipOn = next;
     setPipEnabled(next);
+  }
+
+  // ---------- 启动默认（设置面板） ----------
+
+  private setPipLaunchDefault(on: boolean): void {
+    this.pipDefaultOn = on;
     try {
       const ctx = getContext(this) as common.UIAbilityContext;
-      savePipEnabled(ctx.filesDir, next);
+      savePipLaunchDefault(ctx.filesDir, on);
     } catch (e) {
-      hilog.warn(0x0000, TAG, 'pip switch save failed');
+      hilog.warn(0x0000, TAG, 'pip default save failed');
+    }
+  }
+
+  private setCoreLaunchDefault(on: boolean): void {
+    this.coreDefaultOn = on;
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext;
+      saveCoreLaunchDefault(ctx.filesDir, on);
+    } catch (e) {
+      hilog.warn(0x0000, TAG, 'core default save failed');
     }
   }
 
@@ -398,7 +435,7 @@ struct Shell {
     })
   }
 
-  /** 左侧栏设置入口：位于浮窗 / 核心开关上方 */
+  /** 左侧栏设置入口：位于浮窗 / 核心开关上方；扁平化矢量图标与其它栏图标风格统一 */
   @Builder
   settingsSwitch() {
     Column({ space: 6 }) {
@@ -406,11 +443,11 @@ struct Shell {
         Column()
           .width(44)
           .height(44)
-          .borderRadius(22)
-          .backgroundColor(this.settingsOpen ? '#E9F1FF' : '#F0F0F2')
-        Text('⚙')
-          .fontSize(20)
-          .fontColor(this.settingsOpen ? '#0A59F7' : '#6B6B70')
+          .borderRadius(14)
+          .backgroundColor(this.settingsOpen ? '#E9F1FF' : '#F4F5F7')
+        SymbolGlyph($r('sys.symbol.gearshape'))
+          .fontSize(22)
+          .fontColor([this.settingsOpen ? '#0A59F7' : '#3C3C43'])
       }
       Text('设置')
         .fontSize(11)
@@ -598,6 +635,63 @@ struct Shell {
 
         Scroll() {
           Column({ space: 14 }) {
+            Text('启动默认')
+              .fontSize(17)
+              .fontWeight(FontWeight.Medium)
+              .fontColor('#1C1C1E')
+
+            Text('每次打开应用时的默认状态，两项独立设置；左侧栏的开关只影响当前这次打开，下次打开仍按这里的默认值。')
+              .fontSize(12)
+              .fontColor('#8A8A8E')
+              .lineHeight(18)
+
+            Row({ space: 12 }) {
+              Column({ space: 2 }) {
+                Text('默认开启浮窗')
+                  .fontSize(14)
+                  .fontColor('#1C1C1E')
+                Text('打开应用时自动启用后台画中画提示')
+                  .fontSize(11)
+                  .fontColor('#8A8A8E')
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
+
+              Toggle({ type: ToggleType.Switch, isOn: this.pipDefaultOn })
+                .selectedColor('#0A59F7')
+                .onChange((on: boolean) => {
+                  this.setPipLaunchDefault(on);
+                })
+            }
+            .width('100%')
+
+            Row({ space: 12 }) {
+              Column({ space: 2 }) {
+                Text('默认开启 dsh 核心')
+                  .fontSize(14)
+                  .fontColor('#1C1C1E')
+                Text('打开应用时自动启动 dsh 核心，关闭后可在侧栏手动开启')
+                  .fontSize(11)
+                  .fontColor('#8A8A8E')
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
+
+              Toggle({ type: ToggleType.Switch, isOn: this.coreDefaultOn })
+                .selectedColor('#0A59F7')
+                .onChange((on: boolean) => {
+                  this.setCoreLaunchDefault(on);
+                })
+            }
+            .width('100%')
+
+            Text('修改后下次打开应用生效。')
+              .fontSize(11)
+              .fontColor('#9A9AA0')
+
+            Divider()
+              .color('#EEEEF0')
+
             Text('应用更新')
               .fontSize(17)
               .fontWeight(FontWeight.Medium)
@@ -933,7 +1027,7 @@ struct Shell {
               Text('核心已关闭')
                 .fontSize(17)
                 .fontColor('#6B6B70')
-              Text('重新打开 App 即可拉起核心')
+              Text('点击左侧「核心」开关即可启动')
                 .fontSize(13)
                 .fontColor('#9A9AA0')
             }
