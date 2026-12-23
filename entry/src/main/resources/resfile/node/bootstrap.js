@@ -407,6 +407,116 @@ const PLUGIN_PKGS = ['dsh-pip-status', '@agents-anywhere/dsh-bridge-next', 'dsh-
 const REMOVED_PLUGINS = ['dsh-opencode-go'];
 
 // 把随包携带的本机插件装进 profile 的 node_modules，并把它们加进 bundles 列表（幂等）
+// 旧版 dsh-ohos 的用户 cordis.patch.yml 里保存过 DSH 0.2.x 的模型配置。
+// DSH 0.3.0 移除了 dsh-opencode-go，并把 llm-deepseek 的 imageMaxBytes 改名为
+// imageTargetBytes；保留的旧配置会让默认模型和 DeepSeek API key provider 启动失败，
+// 表现为所有会话 agentAvailable=false、无法新建对话。这里做最小、幂等的迁移，
+// 只改已知失效字段，其余用户配置和凭据原样保留。
+// DSH 0.3.0 的 standard/ptc 预设移除了 dsh-tool-office 和 dsh-tool-executor-ptc：
+// office 工具改由 office skill + tool-document 提供，PTC 改用 tool-registry-ptc，
+// standard 新增 tool-cordis。旧版在 cordis.patch.yml 里保存了整份预设，
+// 启动时会报 tool-office never started 导致无法创建会话。这里做等价迁移。
+function migrateLegacyPresetOverrides(text) {
+  const lines = text.split(/\r?\n/);
+  const out = [];
+  let block = '';
+  let hasToolCordis = false;
+  let changed = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const head = /^-\s+id:\s*['"]?([A-Za-z0-9_.-]+)['"]?\s*(?:#.*)?$/.exec(line);
+    if (head) {
+      block = head[1];
+      hasToolCordis = false;
+    }
+    let m;
+    if ((m = /^(\s*)- id:\s*tool-office\s*$/.exec(line))) {
+      out.push(m[1] + '- id: tool-document');
+      changed++;
+      log('migrate preset tool-office -> tool-document');
+      continue;
+    }
+    if ((m = /^(\s*)name:\s*['"]?@deepseek-ai\/dsh-tool-office['"]?\s*$/.exec(line))) {
+      out.push(m[1] + "name: '@deepseek-ai/dsh-tool-document'");
+      changed++;
+      continue;
+    }
+    if ((m = /^(\s*)- id:\s*tool-executor-ptc\s*$/.exec(line))) {
+      out.push(m[1] + '- id: tool-registry-ptc');
+      changed++;
+      log('migrate preset tool-executor-ptc -> tool-registry-ptc');
+      continue;
+    }
+    if ((m = /^(\s*)name:\s*['"]?@deepseek-ai\/dsh-tool-executor-ptc['"]?\s*$/.exec(line))) {
+      out.push(m[1] + "name: '@deepseek-ai/dsh-tool-registry-ptc'");
+      changed++;
+      continue;
+    }
+    if (/^\s*- id:\s*tool-cordis\s*$/.test(line)) hasToolCordis = true;
+    if (block === 'preset-standard' && /^\s*- id:\s*present\s*$/.test(line) && !hasToolCordis) {
+      const indent = /^(\s*)/.exec(line)[1];
+      out.push(indent + '- id: tool-cordis');
+      out.push(indent + "  name: '@deepseek-ai/dsh-tool-cordis'");
+      out.push(line);
+      hasToolCordis = true;
+      changed++;
+      log('migrate preset added tool-cordis');
+      continue;
+    }
+    out.push(line);
+  }
+  return { text: out.join('\n'), changed };
+}
+
+function migrateLegacyProfileConfig() {
+  const patchFile = path.join(USER_DIR, 'profiles', 'web', 'cordis.patch.yml');
+  let text = '';
+  try { text = fs.readFileSync(patchFile, 'utf8'); } catch (e) { return; }
+  const lines = text.split(/\r?\n/);
+  const out = [];
+  let block = '';
+  let changed = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const head = /^-\s+id:\s*['"]?([A-Za-z0-9_.-]+)['"]?\s*(?:#.*)?$/.exec(line);
+    if (head) block = head[1];
+    if (block === 'llm-deepseek') {
+      const oldImage = /^(\s+)imageMaxBytes\s*:\s*([^#\n]+?)\s*(#.*)?$/.exec(line);
+      if (oldImage) {
+        out.push(oldImage[1] + 'imageTargetBytes: ' + oldImage[2].trim() + (oldImage[3] ? ' ' + oldImage[3] : ''));
+        log('migrate llm-deepseek imageMaxBytes -> imageTargetBytes');
+        changed++;
+        continue;
+      }
+    }
+    if (block === 'agent-default-model') {
+      if (/^(\s+provider\s*:\s*)['"]?dsh-opencode-go['"]?\s*(?:#.*)?$/.test(line)) {
+        out.push(line.replace('dsh-opencode-go', 'deepseek-official'));
+        log('migrate agent-default-model provider dsh-opencode-go -> deepseek-official');
+        changed++;
+        continue;
+      }
+      if (/^(\s+model\s*:\s*)['"]?deepseek-v4\.1-flash['"]?\s*(?:#.*)?$/.test(line)) {
+        out.push(line.replace(/deepseek-v4\.1-flash/, 'deepseek-flash'));
+        log('migrate agent-default-model model deepseek-v4.1-flash -> deepseek-flash');
+        changed++;
+        continue;
+      }
+    }
+    out.push(line);
+  }
+  const presetMigrated = migrateLegacyPresetOverrides(out.join('\n'));
+  if (presetMigrated.changed > 0) changed += presetMigrated.changed;
+  if (changed > 0) {
+    try {
+      fs.writeFileSync(patchFile, presetMigrated.text);
+      log('legacy profile config migrated fields=', changed);
+    } catch (e) {
+      log('legacy profile config migrate failed:', e && e.message);
+    }
+  }
+}
+
 function ensurePlugins() {
   const srcRoot = path.join(USER_DIR, 'plugins');
   if (!fs.existsSync(srcRoot)) { log('plugin source missing', srcRoot); return; }
@@ -545,6 +655,12 @@ function main() {
     ensureUserFiles();
   } catch (e) {
     log('user sync failed', e && e.message);
+  }
+
+  try {
+    migrateLegacyProfileConfig();
+  } catch (e) {
+    log('legacy profile config migration failed', e && e.message);
   }
 
   try {

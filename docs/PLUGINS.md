@@ -126,9 +126,7 @@ hdc -t 127.0.0.1:16555 rport tcp:8790 tcp:8790
 - `pnpm` 的进度/错误码（`ERR_PNPM_FETCH_404`、`ERR_PNPM_NO_MATCHING_VERSION` 等）以及
   `plugin-manager` 所需的日志输出文件都能正常对接。
 
-**限制**：shim 不递归安装 npm 依赖（包内有 `dependencies` 时返回错误），不处理 build scripts，
-不支持 `git` 依赖；因此适合自包含的 DSH bundle（或本地目录插件）。带 npm 依赖的插件请先打包为
-自含 bundle，或在构建机预装其依赖后随种子提供。
+**限制**：shim 不递归安装 npm 依赖；若包内 `dependencies` 的直接依赖都已经存在于 profile `node_modules`（例如 dshmarket 需要的 undici、js-yaml），shim 允许安装并复用这些依赖，缺失时返回错误。不处理 build scripts，不支持 `git` 依赖；带未预装 npm 依赖的插件请先打包为自含 bundle，或在构建机预装其依赖后随种子/数据目录提供。
 
 ### 已验证的插件安装
 

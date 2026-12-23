@@ -1,5 +1,43 @@
 # Changelog
 
+## v0.2.3（2026-12-23）
+
+应用版本：`versionName: 0.2.3`，`versionCode: 1000004`（可从 `0.2.2 / 1000003`、`0.2.1 / 1000002`、`0.2.0 / 1000001` 或旧 `1.0.0 / 1000000` 覆盖升级）。
+
+### 修复
+
+- **DSH 0.3.0 旧用户配置自动迁移**
+  - `llm-deepseek.imageMaxBytes` → `imageTargetBytes`（否则 `llm-deepseek` 启动报错并 disabled）；
+  - `agent-default-model` 中已移除的 `provider: dsh-opencode-go` → `deepseek-official`，`model: deepseek-v4.1-flash` → `deepseek-flash`；
+  - 旧 `preset-standard` / `preset-ptc` 中已移除的 `@deepseek-ai/dsh-tool-office` → `tool-document`，`@deepseek-ai/dsh-tool-executor-ptc` → `tool-registry-ptc`，并为 `preset-standard` 补齐 `tool-cordis`。
+  - 迁移只在 `bootstrap.js` 启动时对用户 `cordis.patch.yml` 做幂等改写；原有凭据、bundles、dependencies、其他用户配置保留。
+- **修复新建对话失败与旧会话不可用**
+  - 旧 preset 引用 `tool-office` 会导致 `session/create` 报 `agent-preset/invalid: tool-office (@deepseek-ai/dsh-tool-office): never started`；迁移后新会话可正常创建，旧会话可重新选择 `deepseek-official/deepseek-flash` 恢复。
+- **插件安装 shim 允许复用已有直接依赖**
+  - `execa-ohos.js` 解析 tarball / registry 包时，若 `dependencies` 中的直接依赖已存在于 profile `node_modules`，不再拒绝安装；只有缺失依赖才报错。使 `dshmarket@1.88.8`（undici、js-yaml）可在平板内直接安装。
+
+### 兼容性升级（在 MatePad Mini 上执行并验证）
+
+- `dshmarket` 1.85.1 → **1.88.8**（修复对 DSH 0.3.0-rc.4 的 peer 兼容，恢复插件市场 UI）
+- `dsh-purge-community` 1.7.25 → **1.8.22**（从 GitHub tag tarball 安装）
+- `dsh-research-preset` 1.0.0 → **1.4.0**（修复 research 预设中旧 `tool-office` 引用）
+- `dsh-whale-widget` 0.4.2 → **0.4.3**
+- `dsh-codex-effort-slider` 1.1.9 → **2.0.6**
+- `dsh-auto-continue` 0.1.0 → **0.4.7**
+- `@agents-anywhere/dsh-bridge-next` 2.1.0 已是最新，暂无兼容 0.3.0 的新版本；`billion-context` 0.1.219 已是最新。
+
+### 验证
+
+- 平板 MatePad Mini（OpenHarmony 7.0.0.130 / DSH 0.3.0-rc.4）：
+  - 启动日志 `legacy profile config migrated fields= 7`，无 `llm-deepseek` 失败、无 `dshmarket` skipped；`listPlugins` 256 项，所有启用插件 active、无失败项。
+  - 旧会话 provider 迁移后 `deepseek-official/deepseek-flash` 可用；两个 research 会话在升级 preset 后可恢复（`agentAvailable: true`）；`session/create` 成功；UI 新会话可输入，模型显示 `DeepSeek-V4.1-Flash-1017 Max`。
+  - `dshmarket 1.88.8` 安装返回 `stage: enable, application: applied`；`include:dsh-market` active。
+- 说明：本轮未在模拟器重新回归 v0.2.2 的更新进度 UI；上一版 v0.2.2 已在模拟器完成下载进度验证。
+
+### 说明
+
+- 本轮未改动 payload 与用户种子内容；payload、native libs、seed 资产沿用 v0.2.0–v0.2.2 内容，并以 v0.2.3 名称重新发布以保持脚本一致。
+
 ## v0.2.2（2026-12-23）
 
 应用版本：`versionName: 0.2.2`，`versionCode: 1000003`（可从 `0.2.1 / 1000002`、`0.2.0 / 1000001` 或旧 `1.0.0 / 1000000` 覆盖升级）。

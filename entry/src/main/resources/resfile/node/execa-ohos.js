@@ -253,15 +253,29 @@ async function installLocalDir(spec, cwd) {
   return { name: mf.name, version: mf.version, spec: `file:${abs}`, dest, source: 'local' };
 }
 
+// dsh-ohos 的 npm shim 不解析完整依赖图；但 profile 里已经装好的依赖（例如
+// dshmarket 需要的 undici/js-yaml）可以直接复用。仅在依赖确实缺失时报错。
+function missingNpmDependencies(manifest, cwd) {
+  const deps = manifest && manifest.dependencies && typeof manifest.dependencies === 'object'
+    ? Object.keys(manifest.dependencies) : [];
+  const missing = [];
+  for (const dep of deps) {
+    const p = path.join(cwd, 'node_modules', ...dep.split('/'), 'package.json');
+    if (!fs.existsSync(p)) missing.push(dep);
+  }
+  return missing;
+}
+
 async function installTarballBuf(buf, spec, cwd) {
   const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'dsh-ohos-pkg-'));
   try {
     extractTarGz(buf, tmp);
     const root = findPackageRoot(tmp);
     const mf = JSON.parse(await fsp.readFile(path.join(root, 'package.json'), 'utf8'));
-    if (Array.isArray(mf.dependencies) || (mf.dependencies && Object.keys(mf.dependencies).length > 0)) {
+    const missingDeps = missingNpmDependencies(mf, cwd);
+    if (missingDeps.length > 0) {
       // Do not pretend to resolve a full dependency graph.
-      throw pnpmError('ERR_PNPM_UNSUPPORTED', `${mf.name}@${mf.version} has npm dependencies; the dsh-ohos shim only installs self-contained bundles`);
+      throw pnpmError('ERR_PNPM_UNSUPPORTED', `${mf.name}@${mf.version} needs npm dependencies not present in the profile: ${missingDeps.join(', ')}`);
     }
     const dest = await copyPackageTree(root, cwd, null, mf);
     return { name: mf.name, version: mf.version, spec, dest, source: 'tarball' };
@@ -296,8 +310,8 @@ async function installRegistrySpec(spec, cwd, registry, signal) {
     if (mf.name !== name || mf.version !== version) {
       throw pnpmError('ERR_PNPM_TARBALL_FETCH', `tarball contains ${mf.name}@${mf.version}, expected ${name}@${version}`);
     }
-    if (mf.dependencies && Object.keys(mf.dependencies).length > 0) {
-      throw pnpmError('ERR_PNPM_UNSUPPORTED', `${name}@${version} has npm dependencies; the dsh-ohos shim only installs self-contained bundles`);
+    if (missingNpmDependencies(mf, cwd).length > 0) {
+      throw pnpmError('ERR_PNPM_UNSUPPORTED', `${name}@${version} needs npm dependencies not present in the profile: ${missingNpmDependencies(mf, cwd).join(', ')}`);
     }
     const dest = await copyPackageTree(root, cwd, name, mf);
     return { name, version, spec: range ? `${name}@${range}` : name, dest, source: 'registry' };
