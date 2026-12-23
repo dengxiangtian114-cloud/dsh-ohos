@@ -15,13 +15,31 @@ import { AA_URL, AA_BOOT_JS } from '../common/AaScripts';
 import { isPipEnabled, savePipEnabled, setPipEnabled } from '../agent/PipNote';
 import { Terminal } from './Terminal';
 import { MarkdownReader } from './MarkdownReader';
-import { UpdateManager, UPDATE_SOURCES, UpdateCheckResult, UpdateSource, InstallOutcome } from '../agent/UpdateManager';
+import { UpdateManager, UPDATE_SOURCES, UpdateCheckResult, UpdateSource, InstallOutcome, UpdateProgress } from '../agent/UpdateManager';
 
 const TAG: string = 'DshShell';
 const PORT: string = '3081';
 const LOCAL_BASE: string = `http://127.0.0.1:${PORT}`;
 const CTL_BASE: string = 'http://127.0.0.1:3999';
 const REPO_URL: string = 'https://github.com/dengxiangtian114-cloud/dsh-ohos';
+
+function formatBytes(n: number): string {
+  const v: number = n > 0 ? n : 0;
+  if (v >= 1024 * 1024 * 1024) {
+    return (v / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+  }
+  if (v >= 1024 * 1024) {
+    return (v / 1024 / 1024).toFixed(1) + ' MB';
+  }
+  if (v >= 1024) {
+    return (v / 1024).toFixed(0) + ' KB';
+  }
+  return Math.round(v) + ' B';
+}
+
+function formatSpeed(bps: number): string {
+  return bps > 0 ? formatBytes(bps) + '/s' : '—';
+}
 
 @Entry
 @Component
@@ -45,6 +63,15 @@ struct Shell {
   @State updateAvailable: boolean = false;
   @State checking: boolean = false;
   @State installing: boolean = false;
+  @State updateProgress: UpdateProgress = {
+    step: '',
+    detail: '',
+    downloaded: 0,
+    total: 0,
+    speed: 0,
+    speedLabel: '当前下载速度',
+    percent: 0
+  };
 
   private dshCtl: webview.WebviewController = new webview.WebviewController();
   private aaCtl: webview.WebviewController = new webview.WebviewController();
@@ -235,6 +262,15 @@ struct Shell {
     this.updateAvailable = false;
     this.lastUpdate = null;
     this.updateMessage = msg;
+    this.updateProgress = {
+      step: '',
+      detail: '',
+      downloaded: 0,
+      total: 0,
+      speed: 0,
+      speedLabel: '当前下载速度',
+      percent: 0
+    };
   }
 
   private selectSource(id: string): void {
@@ -277,16 +313,47 @@ struct Shell {
     }
     this.installing = true;
     this.updateMessage = `正在下载并安装 v${info.latestVersion}…安装完成后应用会退出，请重新打开。`;
+    this.updateProgress = {
+      step: '准备更新',
+      detail: '正在启动更新通道…',
+      downloaded: 0,
+      total: info.assetSize,
+      speed: 0,
+      speedLabel: '当前下载速度',
+      percent: 0
+    };
     const ctx = getContext(this) as common.UIAbilityContext;
-    UpdateManager.install(ctx, info).then((o: InstallOutcome) => {
+    UpdateManager.install(ctx, info, (p: UpdateProgress) => {
+      this.updateProgress = p;
+    }).then((o: InstallOutcome) => {
       this.installing = false;
       this.updateMessage = o.message;
+      const cur: UpdateProgress = this.updateProgress;
+      this.updateProgress = {
+        step: o.ok ? '安装完成' : '更新停止',
+        detail: o.ok ? '重新打开应用以使用新版本' : o.message,
+        downloaded: cur.downloaded,
+        total: cur.total,
+        speed: 0,
+        speedLabel: cur.speedLabel,
+        percent: o.ok ? 100 : cur.percent
+      };
       if (o.ok) {
         this.updateAvailable = false;
       }
     }).catch((err: Error) => {
       this.installing = false;
       this.updateMessage = '更新失败：' + err.message;
+      const cur: UpdateProgress = this.updateProgress;
+      this.updateProgress = {
+        step: '更新失败',
+        detail: err.message,
+        downloaded: cur.downloaded,
+        total: cur.total,
+        speed: 0,
+        speedLabel: cur.speedLabel,
+        percent: cur.percent
+      };
     });
   }
 
@@ -439,6 +506,52 @@ struct Shell {
       .onClick(() => this.selectSource(s.id))
   }
 
+  /** 更新进度：当前步骤、总下载量、已下载量与实时速度 */
+  @Builder
+  updateProgressPanel() {
+    Column({ space: 6 }) {
+      Row() {
+        Text('当前步骤')
+          .fontSize(12)
+          .fontColor('#5B5B60')
+        Blank()
+        Text(this.updateProgress.step.length > 0 ? this.updateProgress.step : '准备更新')
+          .fontSize(13)
+          .fontWeight(FontWeight.Medium)
+          .fontColor('#0A59F7')
+      }
+      .width('100%')
+
+      Progress({ value: this.updateProgress.percent, total: 100, type: ProgressType.Linear })
+        .width('100%')
+        .height(8)
+        .color('#0A59F7')
+        .backgroundColor('#DCE6F7')
+
+      if (this.updateProgress.detail.length > 0) {
+        Text(this.updateProgress.detail)
+          .fontSize(12)
+          .fontColor('#5B5B60')
+          .lineHeight(17)
+      }
+
+      Text(`总下载量：${this.updateProgress.total > 0 ? formatBytes(this.updateProgress.total) : '获取中…'}`)
+        .fontSize(12)
+        .fontColor('#3C3C43')
+      Text(`已下载量：${formatBytes(this.updateProgress.downloaded)}（${Math.round(this.updateProgress.percent)}%）`)
+        .fontSize(12)
+        .fontColor('#3C3C43')
+      Text(`${this.updateProgress.speedLabel}：${formatSpeed(this.updateProgress.speed)}`)
+        .fontSize(12)
+        .fontColor('#3C3C43')
+    }
+    .width('100%')
+    .padding(12)
+    .borderRadius(10)
+    .backgroundColor('#F2F6FF')
+    .alignItems(HorizontalAlign.Start)
+  }
+
   @Builder
   settingsOverlay() {
     Stack({ alignContent: Alignment.Center }) {
@@ -555,6 +668,10 @@ struct Shell {
               .fontSize(13)
               .fontColor(this.updateAvailable ? '#0A59F7' : '#5B5B60')
               .lineHeight(20)
+
+            if (this.installing || this.updateProgress.step.length > 0) {
+              this.updateProgressPanel()
+            }
 
             if (this.releaseNotes.length > 0) {
               Column({ space: 8 }) {

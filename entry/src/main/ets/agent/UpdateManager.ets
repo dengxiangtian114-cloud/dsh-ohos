@@ -36,12 +36,33 @@ export interface UpdateCheckResult {
   assetName: string;
   assetUrl: string;
   assetSha256: string;
+  assetSize: number;
   releaseNotes: string;
 }
 
 export interface InstallOutcome {
   ok: boolean;
   message: string;
+}
+
+export interface UpdateProgress {
+  step: string;
+  detail: string;
+  downloaded: number;
+  total: number;
+  speed: number;
+  speedLabel: string;
+  percent: number;
+}
+
+interface BridgeProgress {
+  active?: boolean;
+  step?: string;
+  detail?: string;
+  downloaded?: number;
+  total?: number;
+  speed?: number;
+  percent?: number;
 }
 
 interface HttpHeader {
@@ -73,6 +94,46 @@ const CUSTOM_DEFAULT_BASE: string = 'http://127.0.0.1:8800';
 
 function logInfo(m: string): void {
   console.info('[dsh-update] ' + m);
+}
+
+function delayMs(ms: number): Promise<void> {
+  return new Promise<void>((resolve) => {
+    setTimeout(() => resolve(), ms);
+  });
+}
+
+function percentOf(done: number, total: number): number {
+  if (total <= 0) {
+    return 0;
+  }
+  let p: number = Math.floor(done * 100 / total);
+  if (p < 0) {
+    p = 0;
+  }
+  if (p > 100) {
+    p = 100;
+  }
+  return p;
+}
+
+function makeProgress(step: string, detail: string, downloaded: number, total: number, speed: number,
+  percent: number, speedLabel: string): UpdateProgress {
+  let p: number = Math.round(percent);
+  if (p < 0) {
+    p = 0;
+  }
+  if (p > 100) {
+    p = 100;
+  }
+  return {
+    step: step,
+    detail: detail,
+    downloaded: downloaded > 0 ? Math.round(downloaded) : 0,
+    total: total > 0 ? Math.round(total) : 0,
+    speed: speed > 0 ? Math.round(speed) : 0,
+    speedLabel: speedLabel,
+    percent: p
+  };
 }
 
 function trimSlash(s: string): string {
@@ -199,6 +260,7 @@ export class UpdateManager {
       assetName: '',
       assetUrl: '',
       assetSha256: '',
+      assetSize: 0,
       releaseNotes: ''
     };
     const url: string = UpdateManager.apiUrl(sourceId, customBase);
@@ -225,21 +287,26 @@ export class UpdateManager {
     }
     result.latestVersion = normalizeVersion(tag);
     result.releaseNotes = rel.body ? rel.body.trim() : '';
-    if (result.releaseNotes.length > 1200) {
-      result.releaseNotes = result.releaseNotes.substring(0, 1200) + '\n…';
+    if (result.releaseNotes.length > 20000) {
+      result.releaseNotes = result.releaseNotes.substring(0, 20000) + '\n…';
     }
-    let selected: GithubAsset | null = null;
+    let signed: GithubAsset | null = null;
+    let unsigned: GithubAsset | null = null;
     const assets: GithubAsset[] = rel.assets ? rel.assets : [];
     for (let i = 0; i < assets.length; i++) {
       const a: GithubAsset = assets[i];
       const name: string = a.name ? a.name : '';
       if (name.toLowerCase().endsWith('.hap') && a.browser_download_url) {
-        selected = a;
         if (name.toLowerCase().indexOf('unsigned') >= 0) {
-          break;
+          if (unsigned === null) {
+            unsigned = a;
+          }
+        } else if (signed === null) {
+          signed = a;
         }
       }
     }
+    const selected: GithubAsset | null = signed !== null ? signed : unsigned;
     if (selected === null) {
       result.message = `最新版本 v${result.latestVersion} 没有可下载的 .hap 资产`;
       return result;
@@ -248,6 +315,7 @@ export class UpdateManager {
     result.assetUrl = UpdateManager.assetDownloadUrl(sourceId, customBase, selected.browser_download_url ? selected.browser_download_url : '');
     const digest: string = selected.digest ? selected.digest : '';
     result.assetSha256 = digest.indexOf('sha256:') === 0 ? digest.substring(7) : digest;
+    result.assetSize = selected.size && selected.size > 0 ? selected.size : 0;
     const cmp: number = compareVersions(result.latestVersion, current);
     if (cmp > 0) {
       result.hasUpdate = true;
@@ -272,27 +340,66 @@ export class UpdateManager {
     }
   }
 
-  private static async installViaBridge(info: UpdateCheckResult): Promise<InstallOutcome> {
+  private static async installViaBridge(info: UpdateCheckResult,
+    onProgress: (p: UpdateProgress) => void): Promise<InstallOutcome> {
     let url: string = BRIDGE_BASE + '/install-hap?url=' + encodeURIComponent(info.assetUrl);
     if (info.assetSha256.length > 0) {
       url += '&sha256=' + encodeURIComponent(info.assetSha256);
     }
-    try {
-      const body: string = await UpdateManager.requestText(url, 600000);
-      const lower: string = body.toLowerCase();
-      if (lower.indexOf('"ok":true') >= 0) {
-        return { ok: true, message: '更新已安装完成，请重新打开应用。' };
-      }
-      return { ok: false, message: '安装失败：' + body.substring(0, 240) };
-    } catch (err) {
-      const e: Error = err as Error;
-      // 安装成功会结束当前 App 进程，请求可能在拿到响应前被系统断开；
-      // 用户重新打开后若版本已变化即说明更新成功。
-      return { ok: false, message: `安装请求中断：${e.message}。若应用随后退出，请重新打开并查看版本。` };
+    if (info.assetSize > 0) {
+      url += '&size=' + info.assetSize;
     }
+    onProgress(makeProgress('连接宿主安装服务', '检查本机调试桥 127.0.0.1:8790…', 0, info.assetSize, 0, 0, '当前下载速度'));
+    let finished: boolean = false;
+    let responseBody: string = '';
+    let requestError: string = '';
+    const installPromise: Promise<void> = UpdateManager.requestText(url, 600000).then((body: string) => {
+      responseBody = body;
+      finished = true;
+    }).catch((err: Error) => {
+      requestError = err.message;
+      finished = true;
+    });
+    while (!finished) {
+      await delayMs(250);
+      if (finished) {
+        break;
+      }
+      try {
+        const progressBody: string = await UpdateManager.requestText(BRIDGE_BASE + '/install-progress', 2000);
+        const bp: BridgeProgress = JSON.parse(progressBody) as BridgeProgress;
+        const stepText: string = bp.step !== undefined ? bp.step : '';
+        if (stepText.length > 0) {
+          const total: number = bp.total !== undefined && bp.total > 0 ? bp.total : info.assetSize;
+          const downloaded: number = bp.downloaded !== undefined ? bp.downloaded : 0;
+          const speed: number = bp.speed !== undefined ? bp.speed : 0;
+          const pct: number = bp.percent !== undefined ? bp.percent : percentOf(downloaded, total);
+          let label: string = '当前下载速度';
+          if (stepText.indexOf('写入') >= 0 || stepText.indexOf('传输') >= 0) {
+            label = '当前写入速度';
+          } else if (stepText.indexOf('安装') >= 0 || stepText.indexOf('校验') >= 0) {
+            label = '当前速度';
+          }
+          onProgress(makeProgress(stepText, bp.detail !== undefined ? bp.detail : '', downloaded, total, speed, pct, label));
+        }
+      } catch (e) {
+        // 宿主桥可能已退出；继续等待 /install-hap 的最终结果
+      }
+    }
+    await installPromise;
+    if (requestError.length > 0) {
+      return { ok: false, message: `安装请求中断：${requestError}。若应用随后退出，请重新打开并查看版本。` };
+    }
+    const lower: string = responseBody.toLowerCase();
+    if (lower.indexOf('"ok":true') >= 0) {
+      return { ok: true, message: '更新已安装完成，请重新打开应用。' };
+    }
+    return { ok: false, message: '安装失败：' + responseBody.substring(0, 240) };
   }
 
-  private static async pushToDevice(hdc: HdcClient, localFile: string, remotePath: string, size: number): Promise<boolean> {
+  private static async pushToDevice(hdc: HdcClient, localFile: string, remotePath: string, size: number,
+    onProgress: (p: UpdateProgress) => void): Promise<boolean> {
+    onProgress(makeProgress('正在写入设备', `准备写入 ${remotePath}`, size, size, 0, 0, '当前写入速度'));
     let r = await hdc.exec(': > ' + shellQuote(remotePath), 30000);
     if (!r.ok) {
       return false;
@@ -301,6 +408,9 @@ export class UpdateManager {
     const buf: ArrayBuffer = new ArrayBuffer(chunkBytes);
     const f: fs.File = fs.openSync(localFile, fs.OpenMode.READ_ONLY);
     let done: number = 0;
+    let lastTime: number = Date.now();
+    let lastDone: number = 0;
+    let speed: number = 0;
     try {
       while (done < size) {
         const n: number = fs.readSync(f.fd, buf);
@@ -319,14 +429,28 @@ export class UpdateManager {
           }
         }
         done += n;
+        const now: number = Date.now();
+        const dt: number = now - lastTime;
+        if (dt >= 250) {
+          speed = dt > 0 ? Math.round((done - lastDone) * 1000 / dt) : 0;
+          lastDone = done;
+          lastTime = now;
+          const pct: number = percentOf(done, size);
+          onProgress(makeProgress('正在写入设备', `已写入 ${pct}%（${done} / ${size}）`, size, size, speed, pct,
+            '当前写入速度'));
+        }
       }
+      onProgress(makeProgress('写入完成', '更新包已传输到设备', size, size, 0, 100, '当前写入速度'));
       return true;
     } finally {
       try { fs.closeSync(f); } catch (e) {}
     }
   }
 
-  private static async installViaHdc(ctx: common.UIAbilityContext, info: UpdateCheckResult): Promise<InstallOutcome> {
+  private static async installViaHdc(ctx: common.UIAbilityContext, info: UpdateCheckResult,
+    onProgress: (p: UpdateProgress) => void): Promise<InstallOutcome> {
+    const totalHint: number = info.assetSize;
+    onProgress(makeProgress('检查设备调试通道', '连接设备内 hdc 127.0.0.1:8710…', 0, totalHint, 0, 0, '当前下载速度'));
     const hdc: HdcClient | null = getSelfHdc();
     if (hdc === null) {
       return { ok: false, message: '设备内调试通道未启动；可连接电脑后用 hdc install -r 安装更新包。' };
@@ -344,13 +468,29 @@ export class UpdateManager {
       const localFile: string = dir + '/' + (safeName.length > 0 ? safeName : 'update.hap');
       try { if (fs.accessSync(localFile)) { fs.unlinkSync(localFile); } } catch (e) {}
       logInfo('downloading via app ' + info.assetUrl);
+      onProgress(makeProgress('正在下载更新包', info.assetName, 0, totalHint, 0, 0, '当前下载速度'));
       const task: request.DownloadTask = await request.downloadFile(ctx, {
         url: info.assetUrl,
         filePath: localFile,
         enableMetered: true,
         enableRoaming: true
       });
+      let lastTime: number = Date.now();
+      let lastBytes: number = 0;
+      let speed: number = 0;
       await new Promise<void>((resolve, reject) => {
+        task.on('progress', (received: number, totalBytes: number) => {
+          const now: number = Date.now();
+          const dt: number = now - lastTime;
+          if (dt >= 250) {
+            speed = dt > 0 ? Math.round((received - lastBytes) * 1000 / dt) : 0;
+            lastBytes = received;
+            lastTime = now;
+          }
+          const total: number = totalBytes > 0 ? totalBytes : totalHint;
+          onProgress(makeProgress('正在下载更新包', info.assetName, received, total, speed,
+            percentOf(received, total), '当前下载速度'));
+        });
         task.on('complete', () => resolve());
         task.on('fail', (code: number) => reject(new Error('download fail ' + code)));
       });
@@ -358,15 +498,18 @@ export class UpdateManager {
       if (size <= 0) {
         return { ok: false, message: '下载失败：文件为空' };
       }
+      onProgress(makeProgress('下载完成', '正在准备写入设备', size, size, 0, 100, '当前下载速度'));
       const remote: string = '/data/local/tmp/dsh-ohos-update.hap';
       logInfo('pushing ' + size + ' bytes to ' + remote);
-      const pushed: boolean = await UpdateManager.pushToDevice(hdc, localFile, remote, size);
+      const pushed: boolean = await UpdateManager.pushToDevice(hdc, localFile, remote, size, onProgress);
       if (!pushed) {
         return { ok: false, message: '更新包传输到设备 shell 失败' };
       }
+      onProgress(makeProgress('正在安装更新包', '执行 bm install -r -p（应用会退出）', size, size, 0, 100, '当前速度'));
       const r = await hdc.exec('bm install -r -p ' + shellQuote(remote), 300000);
       const out: string = r.out;
       if (out.indexOf('successfully') >= 0 || out.indexOf('success') >= 0) {
+        onProgress(makeProgress('安装完成', '更新已安装，请重新打开应用', size, size, 0, 100, '当前速度'));
         return { ok: true, message: '更新已安装完成，请重新打开应用。' };
       }
       return { ok: false, message: '安装失败：' + out.substring(0, 240) };
@@ -376,16 +519,18 @@ export class UpdateManager {
     }
   }
 
-  static async install(ctx: common.UIAbilityContext, info: UpdateCheckResult): Promise<InstallOutcome> {
+  static async install(ctx: common.UIAbilityContext, info: UpdateCheckResult,
+    onProgress: (p: UpdateProgress) => void): Promise<InstallOutcome> {
     if (!info.ok || !info.hasUpdate || info.assetUrl.length === 0) {
       return { ok: false, message: '没有可安装的新版本' };
     }
     const viaBridge: boolean = await UpdateManager.bridgeAvailable();
     if (viaBridge) {
       logInfo('installing via host bridge');
-      return UpdateManager.installViaBridge(info);
+      return UpdateManager.installViaBridge(info, onProgress);
     }
     logInfo('host bridge unavailable, installing via embedded hdc');
-    return UpdateManager.installViaHdc(ctx, info);
+    return UpdateManager.installViaHdc(ctx, info, onProgress);
   }
+
 }

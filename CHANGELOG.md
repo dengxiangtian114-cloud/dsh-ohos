@@ -1,5 +1,41 @@
 # Changelog
 
+## v0.2.2（2026-12-23）
+
+应用版本：`versionName: 0.2.2`，`versionCode: 1000003`（可从 `0.2.1 / 1000002`、`0.2.0 / 1000001` 或旧 `1.0.0 / 1000000` 覆盖升级）。
+
+### 新增
+
+- **更新下载进度显示**
+  - 设置页点击「立即更新」后显示进度卡片：当前步骤、总下载量、已下载量（含百分比）、当前下载速度和进度条。
+  - 模拟器宿主桥新增 `GET /install-progress`；`tools/cua-host-bridge.mjs` 在下载、字节数统计、SHA-256 校验和 `hdc install` 阶段持续上报步骤、已下载/总量、速度和百分比。
+  - `UpdateManager.ets` 新增 `UpdateProgress` 与 `install(..., onProgress)`；`installViaBridge` 每 250ms 轮询 `/install-progress`，`installViaHdc` 在 `request.downloadFile` 的 `progress` 事件和 `hdc.exec` 写入分块中每 250ms 上报。`Shell.ets` 新增 `updateProgressPanel()`。
+
+### 修复
+
+- **应用内更新选包优先级**
+  - 旧逻辑遍历 Release assets 时遇到 unsigned 就 `break`，当 signed-debug 在前、unsigned 在后时会误选未签名 HAP。v0.2.2 分别收集 signed / unsigned 候选，优先 `signed-debug.hap`，未签名包仅作回退。
+  - v0.2.2 Release 的未签名应用包命名为 `dsh-ohos-v0.2.2-unsigned.hap.unsigned`，使 v0.2.0 / v0.2.1 旧更新器（只匹配 `.hap` 后缀）也会选择 signed-debug HAP；下载后需改回 `.hap` 再自行签名。
+- **更新说明长度**
+  - `UpdateManager.check()` 的 releaseNotes 截断上限由 1200 提升到 20000 字符，完整显示 v0.2.2 及后续 Markdown Release notes。
+
+### 测试夹具
+
+- `tools/update-fixture/server.mjs` 新增 `THROTTLE_BPS` 下载限速（字节/秒），用于验证进度卡片和速度显示。
+
+### 验证
+
+- 模拟器（HarmonyOS 7.0.1 / API 26，v0.2.2 / 1000003）：
+  - 自定义源夹具返回 mock v0.2.3（280,600,380 B，`THROTTLE_BPS=12582912`）。
+  - 检测更新显示 `发现新版本 v0.2.3（当前 v0.2.2）`；点击立即更新后，UI 依次显示「正在下载更新包」→「正在安装更新包」→ 完成。
+  - 下载过程中界面读数为总下载量 267.6 MB，已下载量从 22.0 MB（8%）→ 46.8 MB（17%）→ … → 267.6 MB（100%），速度约 10.7–11.0 MB/s。
+  - 宿主桥 `/install-progress` 最终返回 `ok: true, done: true, step: "安装完成"`；模拟器重启后版本变为 0.2.3，证明下载、校验、覆盖安装链路完整。
+- 真机 MatePad Mini 本轮未安装，留给用户自行验证应用内升级；Release 的 signed-debug HAP 使用作者调试 Profile（包含已登记平板）。
+
+### 说明
+
+- 本轮未改动 payload 与用户种子内容；payload、native libs、seed 资产沿用 v0.2.0/v0.2.1 内容，并以 v0.2.2 名称重新发布以保持脚本一致。
+
 ## v0.2.1（2026-12-23）
 
 应用版本：`versionName: 0.2.1`，`versionCode: 1000002`（可从 `0.2.0 / 1000001` 直接覆盖升级）。
