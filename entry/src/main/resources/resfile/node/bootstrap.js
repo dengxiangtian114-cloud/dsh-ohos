@@ -403,8 +403,8 @@ function ensureUserFiles() {
 }
 
 const PLUGIN_PKGS = ['dsh-pip-status', '@agents-anywhere/dsh-bridge-next', 'dsh-cua-harmonyos'];
-// 其他设备通用版：不带 opencode-go 插件；同步后清理设备上残留的旧 dsh-opencode-go。
-const REMOVED_PLUGINS = ['dsh-opencode-go'];
+// 用户可按需安装 opencode-go 等模型插件；不再在启动时清理 dsh-opencode-go。
+const REMOVED_PLUGINS = [];
 
 // 把随包携带的本机插件装进 profile 的 node_modules，并把它们加进 bundles 列表（幂等）
 // 旧版 dsh-ohos 的用户 cordis.patch.yml 里保存过 DSH 0.2.x 的模型配置。

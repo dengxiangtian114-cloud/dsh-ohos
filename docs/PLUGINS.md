@@ -16,7 +16,7 @@
 | `skills/tablet-self/SKILL.md` | 设备内自调试技能说明（`127.0.0.1:8787`：`/sh` `/shot` `/debug` `/info` `/agentstate` 等） |
 
 不随通用版携带的内容：个人 `AGENTS.md` / `prompt-inject.md`、`router`、`redteam`、`netlink`、
-`bin`、个人 `skills` / `.agent-presets`、`dsh-opencode-go`，以及以旧版本同步过的其他个人插件。
+`bin`、个人 `skills` / `.agent-presets`、模型插件（例如用户自行安装的 `dsh-opencode-go`），以及以旧版本同步过的其他个人插件。
 
 ## 启动时的安装逻辑
 
@@ -25,8 +25,7 @@
 1. 把种子 `profile-deps/*` 复制到 `profiles/web/node_modules`（已存在的包跳过）；
 2. 按 `PLUGIN_PKGS = ['dsh-pip-status', '@agents-anywhere/dsh-bridge-next', 'dsh-cua-harmonyos']`
    复制插件；这三个随包插件每次启动都覆盖 profile 中的旧副本，保证升级后插件代码同步；
-3. 修改 `profiles/web/package.json` 的 `dsh.profile.bundles`，补齐这些插件并移除
-   `REMOVED_PLUGINS = ['dsh-opencode-go']`。
+3. 修改 `profiles/web/package.json` 的 `dsh.profile.bundles`，补齐这些插件；`REMOVED_PLUGINS = []`，不再自动移除模型插件。
 
 旧版安装升级时，种子按 tar 大小变化重新解包，但不会删除设备上已有的个人文件或自行安装的插件；
 新装设备得到的就是上表的干净种子。
@@ -126,7 +125,7 @@ hdc -t 127.0.0.1:16555 rport tcp:8790 tcp:8790
 - `pnpm` 的进度/错误码（`ERR_PNPM_FETCH_404`、`ERR_PNPM_NO_MATCHING_VERSION` 等）以及
   `plugin-manager` 所需的日志输出文件都能正常对接。
 
-**限制**：shim 不递归安装 npm 依赖；若包内 `dependencies` 的直接依赖都已经存在于 profile `node_modules`（例如 dshmarket 需要的 undici、js-yaml），shim 允许安装并复用这些依赖，缺失时返回错误。不处理 build scripts，不支持 `git` 依赖；带未预装 npm 依赖的插件请先打包为自含 bundle，或在构建机预装其依赖后随种子/数据目录提供。
+**限制**：shim 不递归解析 npm 依赖；直接依赖若已在 profile `node_modules` 中（例如 dshmarket 需要的 undici、js-yaml），或已随 tarball 放在包内 `node_modules/`（例如 `dsh-opencode-go@0.7.4` 离线包），就可直接安装；都缺失时返回错误。不处理 build scripts，不支持 `git` 依赖；带未预装 npm 依赖的插件请先打包为自含 bundle，或在构建机预装其依赖后随种子/数据目录提供。
 
 ### 已验证的插件安装
 

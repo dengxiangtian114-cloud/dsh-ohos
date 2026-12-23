@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.2.4（2026-12-23）
+
+应用版本：`versionName: 0.2.4`，`versionCode: 1000005`（可从 `0.2.3 / 1000004` 及更早版本覆盖升级）。
+
+### 变更
+
+- **允许用户安装模型插件**：`bootstrap.js` 的 `REMOVED_PLUGINS` 改为空（不再在启动时清理 `dsh-opencode-go`、也不再从 profile bundles 中过滤它），用户可以通过插件管理器自行安装/卸载 `dsh-opencode-go` 等模型插件，重启后保持启用。
+- **支持携带依赖的插件包**：`execa-ohos.js` 的依赖检查现在同时查找 profile `node_modules` 和 tarball 自带的 `node_modules`；因此可以把官方 npm 包连同依赖打成一个离线 tarball 安装，无需递归 npm 解析，也无需修改包声明的依赖。
+- **保留 DSH 0.3.0 旧配置迁移**：`imageMaxBytes`、旧 provider、旧 preset 中 `tool-office` / `tool-executor-ptc` 的迁移继续幂等执行；已迁移到 `deepseek-official` 的配置不受影响。
+
+### 真机验证（MatePad Mini）
+
+- 安装 `dsh-opencode-go@0.7.4`（随包附带 `undici` / `@opencode/ai` / `@silvia-odwyer/photon-node` 等直接与传递依赖的离线 tarball）返回 `stage: enable, application: applied`；`pluginManager/listPlugins` 显示 `include:opencode-go`（`dsh-opencode-go`）enabled、fiberPhase `active`，并且重启后仍保持。
+- 设置命名空间新增 `opencode-go`。
+- 设置层将 DeepSeek 官方模型显示名改为 `DeepSeek-V4.1-Flash-1214`；`llm-pi-ai.providers` 清理了 `baidu-qianfan`、`opencode-go`，仅保留本地 `strata-iq3s-win`。修改在应用重启后保持。
+
+### 说明
+
+- 本轮未改动 payload 与用户种子内容；payload、native libs、seed 沿用 v0.2.0–v0.2.3 内容。v0.2.3 的资产已包含在本版中。
+- 附带资产 `dsh-opencode-go-0.7.4-ohos-bundle.tgz` 为 Shell 外部安装用离线包；不需要 API Key 以外的额外配置。
+
 ## v0.2.3（2026-12-23）
 
 应用版本：`versionName: 0.2.3`，`versionCode: 1000004`（可从 `0.2.2 / 1000003`、`0.2.1 / 1000002`、`0.2.0 / 1000001` 或旧 `1.0.0 / 1000000` 覆盖升级）。
