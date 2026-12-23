@@ -14,6 +14,7 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { AA_URL, AA_BOOT_JS } from '../common/AaScripts';
 import { isPipEnabled, savePipEnabled, setPipEnabled } from '../agent/PipNote';
 import { Terminal } from './Terminal';
+import { MarkdownReader } from './MarkdownReader';
 import { UpdateManager, UPDATE_SOURCES, UpdateCheckResult, UpdateSource, InstallOutcome } from '../agent/UpdateManager';
 
 const TAG: string = 'DshShell';
@@ -34,6 +35,7 @@ struct Shell {
   @State dshUrl: string = 'about:blank';
   @State dbg: string = '';
   @State settingsOpen: boolean = false;
+  @State notesReaderOpen: boolean = false;
   @State updateSourceId: string = 'github';
   @State updateCustomBase: string = 'http://127.0.0.1:8800';
   @State currentVersion: string = '0.0.0';
@@ -555,14 +557,29 @@ struct Shell {
               .lineHeight(20)
 
             if (this.releaseNotes.length > 0) {
-              Column({ space: 6 }) {
-                Text('更新说明')
-                  .fontSize(14)
-                  .fontColor('#5B5B60')
+              Column({ space: 8 }) {
+                Row() {
+                  Text('更新说明')
+                    .fontSize(14)
+                    .fontColor('#5B5B60')
+                  Blank()
+                  Button('阅读更新说明')
+                    .height(30)
+                    .fontSize(12)
+                    .fontColor('#0A59F7')
+                    .backgroundColor('#E9F1FF')
+                    .onClick(() => {
+                      this.notesReaderOpen = true;
+                    })
+                }
+                .width('100%')
+
                 Text(this.releaseNotes)
                   .fontSize(12)
                   .fontColor('#3C3C43')
                   .lineHeight(19)
+                  .maxLines(3)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
               }
               .width('100%')
               .alignItems(HorizontalAlign.Start)
@@ -665,6 +682,72 @@ struct Shell {
     .zIndex(20)
   }
 
+  @Builder
+  notesReaderOverlay() {
+    Stack({ alignContent: Alignment.Center }) {
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor('#66000000')
+        .onClick(() => {
+          this.notesReaderOpen = false;
+        })
+
+      Column() {
+        Row() {
+          Column({ space: 3 }) {
+            Text('更新说明')
+              .fontSize(22)
+              .fontWeight(FontWeight.Bold)
+              .fontColor('#1C1C1E')
+            Text(this.latestVersion.length > 0 ? `v${this.latestVersion}` : `当前版本 v${this.currentVersion}`)
+              .fontSize(12)
+              .fontColor('#8A8A8E')
+          }
+          .alignItems(HorizontalAlign.Start)
+
+          Blank()
+
+          Button('关闭')
+            .height(34)
+            .fontSize(13)
+            .fontColor('#3C3C43')
+            .backgroundColor('#F0F0F2')
+            .onClick(() => {
+              this.notesReaderOpen = false;
+            })
+        }
+        .width('100%')
+        .padding({ left: 24, right: 24, top: 18, bottom: 12 })
+
+        Divider()
+          .color('#EEEEF0')
+
+        Scroll() {
+          Column() {
+            MarkdownReader({ markdown: this.releaseNotes })
+          }
+          .width('100%')
+          .padding({ left: 24, right: 24, top: 16, bottom: 24 })
+          .alignItems(HorizontalAlign.Start)
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .scrollBar(BarState.Auto)
+        .align(Alignment.TopStart)
+      }
+      .width('88%')
+      .constraintSize({ maxWidth: 900, minWidth: 320 })
+      .height('90%')
+      .backgroundColor(Color.White)
+      .borderRadius(20)
+      .clip(true)
+    }
+    .width('100%')
+    .height('100%')
+    .zIndex(30)
+  }
+
   build() {
     Column() {
       // 顶部留白：避让系统状态栏
@@ -746,6 +829,10 @@ struct Shell {
 
           if (this.settingsOpen) {
             this.settingsOverlay()
+          }
+
+          if (this.notesReaderOpen) {
+            this.notesReaderOverlay()
           }
         }
         .layoutWeight(1)

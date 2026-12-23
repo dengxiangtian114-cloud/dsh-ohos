@@ -97,6 +97,7 @@ web_fetch("http://127.0.0.1:8787/shot")   // → {"ok":true,"path":".../files/tm
 | `flock` | `node-addon-system` 只认 linux/darwin，openharmony 直接抛 `ERR_FLOCK_UNSUPPORTED_PLATFORM` | 在 `lib/flock.js` 平台检查前插入 `tryLock: (_fd, cb) => cb(0)` 空锁 |
 | `link` | 沙箱禁止 `link()`（EACCES），dsh 用它原子发布会话文件 | 把 `dsh-session-persistence-jsonl` 的 `link` 导入换成 `copyFile` 垫片，并自行抛 `EEXIST` |
 | link/dirsync（附件） | `dsh-attachment-local` 也用 `link()` 发布对象，且 `ensureDurableDirectory` 会逐级 fsync 到 `/`（OHOS 上 `open('/data/storage/el2')` → EACCES） | `patchAttachmentOhos()`：同样把 `link` 换成 `copyFile` 垫片（EEXIST 预检）；`syncDirectory` 对 `openharmony` 直接 return（同 win32） |
+| 会话标题回退 | 打开 provider/插件已移除的历史会话时 Host 会 dispose 会话并从客户端 summary 列表移除，顶部栏回退显示原始 `session-XX` | `patchClientTitleFallback()`：在 session-controller 的列表投影里缓存 `displayTitle` 到 `globalThis.__dshOhosSessionTitles`；conversation 的 `deriveAncestry()` 空链时用缓存标题 |
 
 ## 6. 设备内 read_image（sharp 原生链路）
 

@@ -6,6 +6,7 @@
 //   PORT=8800
 //   HAP_PATH=/tmp/dsh-ohos-update-mock-0.2.1.hap
 //   MOCK_VERSION=0.2.1
+//   NOTES_FILE=release-notes.md   (optional; Markdown release body)
 // Then inside the emulator forward the source port:
 //   hdc -t 127.0.0.1:16555 rport tcp:8800 tcp:8800
 // In the app Settings pick “自定义源” and keep http://127.0.0.1:8800.
@@ -18,6 +19,7 @@ const PORT = Number(process.env.PORT || 8800);
 const VERSION = process.env.MOCK_VERSION || '0.2.1';
 const HAP_PATH = process.env.HAP_PATH || '/tmp/dsh-ohos-update-mock-0.2.1.hap';
 const TAG = process.env.MOCK_TAG || `v${VERSION}`;
+const NOTES_FILE = process.env.NOTES_FILE || '';
 const REPO = 'dengxiangtian114-cloud/dsh-ohos';
 const API_PATHS = new Set([
   `/repos/${REPO}/releases/latest`,
@@ -31,13 +33,24 @@ if (!fs.existsSync(HAP_PATH)) {
 const stat = fs.statSync(HAP_PATH);
 const assetName = path.basename(HAP_PATH);
 const digest = 'sha256:' + crypto.createHash('sha256').update(fs.readFileSync(HAP_PATH)).digest('hex');
+const DEFAULT_BODY = [
+  '测试更新夹具：',
+  '- 验证设置页检测更新与自定义源',
+  '- 验证更新后保留 DSH 凭据、 Agents Anywhere 登录与用户已安装插件',
+  '- 验证随包插件刷新'
+].join('\n');
+
+function releaseBody() {
+  if (NOTES_FILE && fs.existsSync(NOTES_FILE)) return fs.readFileSync(NOTES_FILE, 'utf8');
+  return DEFAULT_BODY;
+}
 
 function releaseJson(base) {
   return {
     tag_name: TAG,
     name: `dsh-ohos ${TAG}`,
     html_url: `https://github.com/${REPO}/releases/tag/${TAG}`,
-    body: '测试更新夹具：\n- 验证设置页检测更新与自定义源\n- 验证更新后保留 DSH 凭据、 Agents Anywhere 登录与用户已安装插件\n- 验证随包插件刷新',
+    body: releaseBody(),
     assets: [{
       name: assetName,
       size: stat.size,

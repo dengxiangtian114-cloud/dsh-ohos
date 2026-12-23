@@ -1,5 +1,37 @@
 # Changelog
 
+## v0.2.1（2026-12-23）
+
+应用版本：`versionName: 0.2.1`，`versionCode: 1000002`（可从 `0.2.0 / 1000001` 直接覆盖升级）。
+
+### 新增
+
+- **内置 Markdown 更新说明阅读器**
+  - 设置页仍以 GitHub Release 的 Markdown 正文作为更新说明；默认显示 3 行摘要，点击「阅读更新说明」打开独立全屏面板。
+  - 离线解析标题、段落、粗体、链接、行内代码、有序/无序列表、任务列表、引用、代码块、分隔线与表格；不依赖 WebView。
+  - 新增 `entry/src/main/ets/pages/MarkdownReader.ets`；设置页（`Shell.ets`）增加 `notesReaderOpen` 状态与 `notesReaderOverlay()`，修复阅读器内容被 Scroll 垂直居中的问题。
+- **更新夹具支持富 Markdown**
+  - `tools/update-fixture/server.mjs` 新增可选 `NOTES_FILE` 环境变量，用于加载 Markdown 更新说明。
+
+### 修复
+
+- **历史会话顶部显示原始 UUID**
+  - 打开模型 provider 或插件已不存在、Host 已 dispose 的历史会话时，客户端会移除其 summary，`ConversationSessionHeader` 的 `deriveAncestry()` 返回空并回退渲染 `session-XXXX`。
+  - `bootstrap.js` 新增幂等的 `patchClientTitleFallback()`：在 `dsh-api-session-controller` 的列表投影中把 `displayTitle` 缓存到 `globalThis.__dshOhosSessionTitles`，并在 `dsh-client-ui-conversation` 的 `deriveAncestry()` 空链时从缓存回退。
+  - 模拟器实测：缓存写入成功，打开会话顶部显示中文标题而不是 UUID；本地 patch 单测验证空链返回缓存标题。
+
+### 验证
+
+- 模拟器（HarmonyOS 7.0.1 / API 26）：
+  - 全新安装 0.2.1 / 1000002，设置页显示 `dsh-ohos v0.2.1`。
+  - 自定义源夹具返回 v0.2.2 与富 Markdown 说明：检测成功，阅读面板正确渲染标题、粗体、有序/无序列表、引用、代码块、表格与链接。
+- 真机 MatePad Mini 本轮未安装；由用户自行测试应用内升级（Release 同时提供 signed-debug 与 unsigned HAP）。
+
+### 说明
+
+- `dsh-ohos-v0.2.1-signed-debug.hap` 使用作者调试 Profile，仅适用于已登记设备；其他设备请使用未签名 HAP 自行签名。
+- 本轮未改动直达负载与用户种子；payload、native libs、seed 资产与 v0.2.0 内容一致，仅以 v0.2.1 资产名重新发布以便脚本保持一致。
+
 ## v0.2.0（2026-12-23）
 
 应用版本：`versionName: 0.2.0`，`versionCode: 1000001`（可从旧 `1.0.0 / 1000000` 直接覆盖升级）。

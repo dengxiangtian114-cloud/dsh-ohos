@@ -137,6 +137,56 @@ function patchPluginManagerOhos() {
   }
 }
 
+// 会话标题回退：打开模型/插件已不存在的历史会话时，Host 会 dispose 该会话并通知
+// 客户端移除 summary，会话顶部随后退回显示原始 sessionId。这里在前端缓存列表标题，
+// summary 被移除后仍用缓存标题绘制顶部面包屑（幂等）。
+function patchClientTitleFallback() {
+  try {
+    const ctrl = path.join(ROOT, 'node_modules', '@deepseek-ai', 'dsh-api-session-controller', 'lib', 'client.js');
+    if (fs.existsSync(ctrl)) {
+      let src = fs.readFileSync(ctrl, 'utf8');
+      if (src.indexOf('OHOS_TITLE_CACHE_CTRL') === -1) {
+        const anchor = 'this.list.set({ids,byId,phase,projectionsBySession})';
+        if (src.indexOf(anchor) === -1) {
+          log('client title cache patch: controller anchor not found');
+        } else {
+          const inject = anchor +
+            ';const __ohosTitleCache=globalThis.__dshOhosSessionTitles||(globalThis.__dshOhosSessionTitles=new Map);' +
+            'for(const __ohosId of ids){const __ohosRow=byId[__ohosId];' +
+            'if(__ohosRow&&typeof __ohosRow.displayTitle==="string"&&__ohosRow.displayTitle!=="")' +
+            '__ohosTitleCache.set(__ohosId,__ohosRow.displayTitle)}' +
+            '/* OHOS_TITLE_CACHE_CTRL */';
+          src = src.replace(anchor, () => inject);
+          fs.writeFileSync(ctrl, src);
+          log('client title cache patch applied');
+        }
+      }
+    }
+    const conv = path.join(ROOT, 'node_modules', '@deepseek-ai', 'dsh-client-ui-conversation', 'lib', 'client.js');
+    if (fs.existsSync(conv)) {
+      let src = fs.readFileSync(conv, 'utf8');
+      if (src.indexOf('OHOS_TITLE_CACHE_CONV') === -1) {
+        const anchor = 'cursor=summary.parentId}return chain}';
+        if (src.indexOf(anchor) === -1) {
+          log('client title fallback patch: conversation anchor not found');
+        } else {
+          const repl = 'cursor=summary.parentId}if(chain.length===0){' +
+            'const __ohosTitles=globalThis.__dshOhosSessionTitles;' +
+            'if(__ohosTitles){const __ohosTitle=__ohosTitles.get(id);' +
+            'if(typeof __ohosTitle==="string"&&__ohosTitle!=="")' +
+            'return[{id,displayTitle:__ohosTitle,subagent:false}]}}' +
+            'return chain}/* OHOS_TITLE_CACHE_CONV */';
+          src = src.replace(anchor, () => repl);
+          fs.writeFileSync(conv, src);
+          log('client title fallback patch applied');
+        }
+      }
+    }
+  } catch (e) {
+    log('client title patch failed', e && e.message);
+  }
+}
+
 // 设备适配补丁：node-addon-system 的 flock 只认 linux/darwin，openharmony 直接抛错。
 // dsh 用它串行化会话文件写入；单进程场景用无操作锁足够。
 function patchPayloadForOhos() {
@@ -436,6 +486,7 @@ function main() {
     patchPayloadForOhos();
     patchCuaPlatform();
     patchPluginManagerOhos();
+    patchClientTitleFallback();
     patchResourceAddress();
     patchSessionLink();
     patchAttachmentOhos();
