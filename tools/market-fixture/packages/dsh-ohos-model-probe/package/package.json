@@ -1,0 +1,11 @@
+{
+  "name": "dsh-ohos-model-probe",
+  "version": "0.1.0",
+  "description": "DeepSeek self-install probe for dsh-ohos.",
+  "type": "module",
+  "main": "./index.js",
+  "exports": { ".": "./index.js", "./package.json": "./package.json" },
+  "files": ["index.js", "cordis.patch.yml", "README.md"],
+  "license": "MIT",
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+}

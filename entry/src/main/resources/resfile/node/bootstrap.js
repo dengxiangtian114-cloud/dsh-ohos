@@ -4,6 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
+const crypto = require('node:crypto');
 const http = require('node:http');
 const { pathToFileURL } = require('node:url');
 const { Worker, isMainThread, threadId } = require('node:worker_threads');
@@ -88,6 +89,52 @@ function extractTar(buf, dest) {
     if (count % 2000 === 0) log('extracted', count);
   }
   return count;
+}
+
+
+// CUA 平台补丁：dsh-cua 的 systemPermissions 判别联合只接受 darwin/windows。
+// 鸿蒙 provider 返回 platform:'harmonyos' 的权限状态，这里补一个分支（幂等）。
+function patchCuaPlatform() {
+  const f = path.join(ROOT, 'node_modules', '@deepseek-ai', 'dsh-cua', 'lib', 'index.js');
+  try {
+    if (!fs.existsSync(f)) return;
+    let src = fs.readFileSync(f, 'utf8');
+    if (src.indexOf('OHOS_CUA_HARMONYOS') !== -1) return;
+    const anchor = '\tplatform: z.literal("windows"),\n\tsessionLocked: z.boolean().nullable(),\n\tcaptureAvailable: z.boolean(),\n\televated: z.boolean(),\n\thelper: permissionProcess\n})]);';
+    if (src.indexOf(anchor) === -1) { log('cua platform patch: anchor not found'); return; }
+    const repl = '\tplatform: z.literal("windows"),\n\tsessionLocked: z.boolean().nullable(),\n\tcaptureAvailable: z.boolean(),\n\televated: z.boolean(),\n\thelper: permissionProcess\n}), z.object({\n\t/* OHOS_CUA_HARMONYOS: permissionStatus branch for the dsh-cua-harmonyos provider */\n\tplatform: z.literal("harmonyos"),\n\tsessionLocked: z.boolean().nullable(),\n\tcaptureAvailable: z.boolean(),\n\taccessibility: z.boolean(),\n\tscreenRecording: z.boolean(),\n\thelper: permissionProcess\n})]);';
+    src = src.replace(anchor, () => repl);
+    fs.writeFileSync(f, src);
+    log('cua platform patch applied');
+  } catch (e) {
+    log('cua platform patch failed', e && e.message);
+  }
+}
+
+// 插件安装适配：App 沙箱不能 spawn pnpm/git。把 dsh-plugin-manager 的 execa
+// 改用随包的纯 JS 实现（view/config/add/remove/install，本地目录/tarball/registry）。
+function patchPluginManagerOhos() {
+  const pmDir = path.join(ROOT, 'node_modules', '@deepseek-ai', 'dsh-plugin-manager');
+  const shimSrc = path.join(RESFILE, 'node', 'execa-ohos.js');
+  const shimDst = path.join(pmDir, 'lib', 'execa-ohos.js');
+  try {
+    if (!fs.existsSync(pmDir)) return;
+    if (!fs.existsSync(shimSrc)) { log('plugin manager patch: shim source missing', shimSrc); return; }
+    const shim = fs.readFileSync(shimSrc, 'utf8');
+    let oldShim = '';
+    try { oldShim = fs.readFileSync(shimDst, 'utf8'); } catch (e) {}
+    if (oldShim !== shim) { fs.writeFileSync(shimDst, shim); log('plugin manager shim installed'); }
+    const indexFile = path.join(pmDir, 'lib', 'index.js');
+    let src = fs.readFileSync(indexFile, 'utf8');
+    if (src.indexOf('OHOS_EXECA_SHIM') !== -1) return;
+    const needle = 'import { execa } from "execa";';
+    if (src.indexOf(needle) === -1) { log('plugin manager patch: anchor not found'); return; }
+    src = src.replace(needle, 'import { execa } from "./execa-ohos.js"; /* OHOS_EXECA_SHIM */');
+    fs.writeFileSync(indexFile, src);
+    log('plugin manager patch applied');
+  } catch (e) {
+    log('plugin manager patch failed', e && e.message);
+  }
 }
 
 // 设备适配补丁：node-addon-system 的 flock 只认 linux/darwin，openharmony 直接抛错。
@@ -227,26 +274,85 @@ const USER_TAR = path.join(RESFILE, 'dsh-user.tar.gz');
 const USER_DIR = path.join(HOME, '.dsh');
 const USER_STAMP = path.join(USER_DIR, '.synced');
 
-// 首启时把「技能 / 预设 / AGENTS.md」解到家目录，之后不再覆盖（用户可以自己改）
+// 首启时把「技能 / 预设 / AGENTS.md」解到家目录。后续随 HAP 升级时，
+// 种子会覆盖随包技能/插件源码，但必须保留用户自己的 DSH 凭据、已安装插件和
+// profile 配置：否则升级一次就会把 API key 和插件市场的安装记录清掉。
+function mergeUserPackage(seedPkgRaw, userPkgRaw) {
+  let seedPkg = {};
+  let userPkg = {};
+  try { seedPkg = JSON.parse(seedPkgRaw); } catch (e) { seedPkg = {}; }
+  try { userPkg = JSON.parse(userPkgRaw); } catch (e) { userPkg = {}; }
+  const merged = Object.assign({}, seedPkg, userPkg);
+  merged.dsh = Object.assign({}, seedPkg.dsh || {}, userPkg.dsh || {});
+  merged.dsh.profile = Object.assign({}, (seedPkg.dsh && seedPkg.dsh.profile) || {}, (userPkg.dsh && userPkg.dsh.profile) || {});
+  const seedBundles = Array.isArray(seedPkg.dsh && seedPkg.dsh.profile && seedPkg.dsh.profile.bundles) ? seedPkg.dsh.profile.bundles : [];
+  const userBundles = Array.isArray(userPkg.dsh && userPkg.dsh.profile && userPkg.dsh.profile.bundles) ? userPkg.dsh.profile.bundles : [];
+  const bundles = [];
+  for (const name of seedBundles.concat(userBundles)) {
+    if (typeof name !== 'string' || !name || bundles.indexOf(name) === -1) {
+      if (typeof name === 'string' && name && REMOVED_PLUGINS.indexOf(name) === -1) bundles.push(name);
+    }
+  }
+  merged.dsh.profile.bundles = bundles;
+  const seedDeps = (seedPkg && typeof seedPkg.dependencies === 'object' && seedPkg.dependencies) || {};
+  const userDeps = (userPkg && typeof userPkg.dependencies === 'object' && userPkg.dependencies) || {};
+  const deps = Object.assign({}, seedDeps, userDeps);
+  if (Object.keys(deps).length > 0) merged.dependencies = deps;
+  return merged;
+}
+
 function ensureUserFiles() {
-  if (!fs.existsSync(USER_TAR)) { log('user tar missing', USER_TAR); return; }
-  const mark = `${fs.statSync(USER_TAR).size}`;
+  if (!fs.existsSync(USER_TAR)) { log('user tar missing', USER_TAR); return false; }
+  const compressed = fs.readFileSync(USER_TAR);
+  const digest = crypto.createHash('sha256').update(compressed).digest('hex').slice(0, 16);
+  const mark = `v2-${compressed.length}-${digest}`;
   let prev = '';
   try { prev = fs.readFileSync(USER_STAMP, 'utf8').trim(); } catch (e) {}
   // credentials-local 要求 .credentials.yaml 仅属主可读写；无论种子是否更新都校正一次
   try { fs.chmodSync(path.join(USER_DIR, '.credentials.yaml'), 0o600); } catch (e) {}
-  if (prev === mark) return false;   // 包没变就跳过（每次开机只比对一次大小）
-  log('syncing user files from', USER_TAR);
-  const raw = zlib.gunzipSync(fs.readFileSync(USER_TAR), { finishFlush: zlib.constants.Z_SYNC_FLUSH });
+  if (prev === mark) return false;
+  log('syncing user files from', USER_TAR, 'mark=', mark, 'prev=', prev);
+  const credFile = path.join(USER_DIR, '.credentials.yaml');
+  const profileDir = path.join(USER_DIR, 'profiles', 'web');
+  const pkgFile = path.join(profileDir, 'package.json');
+  const cordisPatchFile = path.join(profileDir, 'cordis.patch.yml');
+  const hadCred = fs.existsSync(credFile);
+  const oldCred = hadCred ? fs.readFileSync(credFile) : null;
+  const hadPkg = fs.existsSync(pkgFile);
+  const oldPkg = hadPkg ? fs.readFileSync(pkgFile, 'utf8') : null;
+  const hadCordisPatch = fs.existsSync(cordisPatchFile);
+  const oldCordisPatch = hadCordisPatch ? fs.readFileSync(cordisPatchFile, 'utf8') : null;
+  const raw = zlib.gunzipSync(compressed, { finishFlush: zlib.constants.Z_SYNC_FLUSH });
   fs.mkdirSync(USER_DIR, { recursive: true });
   const n = extractTar(raw, USER_DIR);
-  try { fs.chmodSync(path.join(USER_DIR, '.credentials.yaml'), 0o600); } catch (e) {}
-  fs.writeFileSync(USER_STAMP, `${fs.statSync(USER_TAR).size}`);
+  if (hadCred) {
+    // 保留 DSH 在 App 内配置的 API key 等凭据；首次安装才用种子的空文件。
+    fs.writeFileSync(credFile, oldCred);
+    log('user credentials preserved');
+  }
+  if (hadPkg) {
+    try {
+      const seedPkgRaw = fs.readFileSync(pkgFile, 'utf8');
+      const merged = mergeUserPackage(seedPkgRaw, oldPkg);
+      fs.writeFileSync(pkgFile, JSON.stringify(merged, null, 2));
+      log('user package merged bundles=', merged.dsh.profile.bundles.length, 'deps=', Object.keys(merged.dependencies || {}).length);
+    } catch (e) {
+      try { fs.writeFileSync(pkgFile, oldPkg); } catch (e2) {}
+      log('user package merge failed; kept old package.json:', e && e.message);
+    }
+  }
+  if (hadCordisPatch) {
+    // 用户可能改过 profile 补丁（或插件管理写入）；升级时保留现有文件。
+    fs.writeFileSync(cordisPatchFile, oldCordisPatch);
+    log('user cordis.patch.yml preserved');
+  }
+  try { fs.chmodSync(credFile, 0o600); } catch (e) {}
+  fs.writeFileSync(USER_STAMP, mark);
   log('user files synced', n);
   return true;
 }
 
-const PLUGIN_PKGS = ['dsh-pip-status', '@agents-anywhere/dsh-bridge-next'];
+const PLUGIN_PKGS = ['dsh-pip-status', '@agents-anywhere/dsh-bridge-next', 'dsh-cua-harmonyos'];
 // 其他设备通用版：不带 opencode-go 插件；同步后清理设备上残留的旧 dsh-opencode-go。
 const REMOVED_PLUGINS = ['dsh-opencode-go'];
 
@@ -285,9 +391,10 @@ function ensurePlugins() {
     const from = path.join(srcRoot, name);
     const to = path.join(nm, name);
     if (!fs.existsSync(from)) { log('plugin missing', name); continue; }
-    if (fs.existsSync(path.join(to, 'package.json'))) continue;
+    // 随包插件纳入升级：种子更新后强制覆盖 profile 里的旧副本
     try {
       fs.mkdirSync(path.dirname(to), { recursive: true });
+      fs.rmSync(to, { recursive: true, force: true });
       fs.cpSync(from, to, { recursive: true, dereference: true });
       copied++;
     } catch (e) {
@@ -327,6 +434,8 @@ function main() {
 
   try {
     patchPayloadForOhos();
+    patchCuaPlatform();
+    patchPluginManagerOhos();
     patchResourceAddress();
     patchSessionLink();
     patchAttachmentOhos();

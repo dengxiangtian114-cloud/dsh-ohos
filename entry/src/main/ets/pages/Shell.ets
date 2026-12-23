@@ -14,11 +14,13 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { AA_URL, AA_BOOT_JS } from '../common/AaScripts';
 import { isPipEnabled, savePipEnabled, setPipEnabled } from '../agent/PipNote';
 import { Terminal } from './Terminal';
+import { UpdateManager, UPDATE_SOURCES, UpdateCheckResult, UpdateSource, InstallOutcome } from '../agent/UpdateManager';
 
 const TAG: string = 'DshShell';
 const PORT: string = '3081';
 const LOCAL_BASE: string = `http://127.0.0.1:${PORT}`;
 const CTL_BASE: string = 'http://127.0.0.1:3999';
+const REPO_URL: string = 'https://github.com/dengxiangtian114-cloud/dsh-ohos';
 
 @Entry
 @Component
@@ -31,6 +33,16 @@ struct Shell {
   @State pageState: string = 'booting';
   @State dshUrl: string = 'about:blank';
   @State dbg: string = '';
+  @State settingsOpen: boolean = false;
+  @State updateSourceId: string = 'github';
+  @State updateCustomBase: string = 'http://127.0.0.1:8800';
+  @State currentVersion: string = '0.0.0';
+  @State latestVersion: string = '';
+  @State updateMessage: string = '点击“检测更新”获取最新版本。';
+  @State releaseNotes: string = '';
+  @State updateAvailable: boolean = false;
+  @State checking: boolean = false;
+  @State installing: boolean = false;
 
   private dshCtl: webview.WebviewController = new webview.WebviewController();
   private aaCtl: webview.WebviewController = new webview.WebviewController();
@@ -44,9 +56,11 @@ struct Shell {
   private tryUrl: string = '';
   private tryAt: number = 0;
   private retryTimer: number = -1;
+  private lastUpdate: UpdateCheckResult | null = null;
 
   aboutToAppear(): void {
     this.pipOn = isPipEnabled();
+    this.currentVersion = UpdateManager.currentVersion();
     this.bootCore();
     this.timer = setInterval(() => this.poll(), 1200);
     this.probeTimer = setInterval(() => this.probe(), 8000);
@@ -211,6 +225,80 @@ struct Shell {
     }
   }
 
+  // ---------- 设置 / 更新 ----------
+
+  private resetUpdateInfo(msg: string): void {
+    this.latestVersion = '';
+    this.releaseNotes = '';
+    this.updateAvailable = false;
+    this.lastUpdate = null;
+    this.updateMessage = msg;
+  }
+
+  private selectSource(id: string): void {
+    if (this.checking || this.installing || this.updateSourceId === id) {
+      return;
+    }
+    this.updateSourceId = id;
+    this.resetUpdateInfo('点击“检测更新”获取最新版本。');
+  }
+
+  private checkUpdate(): void {
+    if (this.checking || this.installing) {
+      return;
+    }
+    this.checking = true;
+    this.resetUpdateInfo('正在检测更新…');
+    const source: string = this.updateSourceId;
+    const customBase: string = this.updateCustomBase;
+    UpdateManager.check(source, customBase).then((r: UpdateCheckResult) => {
+      this.checking = false;
+      this.lastUpdate = r;
+      this.currentVersion = r.currentVersion;
+      this.latestVersion = r.latestVersion;
+      this.releaseNotes = r.releaseNotes;
+      this.updateAvailable = r.hasUpdate;
+      this.updateMessage = r.message;
+    }).catch((err: Error) => {
+      this.checking = false;
+      this.updateMessage = '检测失败：' + err.message;
+    });
+  }
+
+  private startUpdate(): void {
+    if (this.installing || this.checking) {
+      return;
+    }
+    const info: UpdateCheckResult | null = this.lastUpdate;
+    if (info === null || !info.hasUpdate) {
+      return;
+    }
+    this.installing = true;
+    this.updateMessage = `正在下载并安装 v${info.latestVersion}…安装完成后应用会退出，请重新打开。`;
+    const ctx = getContext(this) as common.UIAbilityContext;
+    UpdateManager.install(ctx, info).then((o: InstallOutcome) => {
+      this.installing = false;
+      this.updateMessage = o.message;
+      if (o.ok) {
+        this.updateAvailable = false;
+      }
+    }).catch((err: Error) => {
+      this.installing = false;
+      this.updateMessage = '更新失败：' + err.message;
+    });
+  }
+
+  private openRepo(): void {
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext;
+      ctx.openLink(REPO_URL).catch((err: Error) => {
+        hilog.warn(0x0000, TAG, 'open repo failed %{public}s', err.message);
+      });
+    } catch (e) {
+      hilog.warn(0x0000, TAG, 'open repo threw');
+    }
+  }
+
   // ---------- UI ----------
 
   @Builder
@@ -238,6 +326,32 @@ struct Shell {
         this.termMounted = true;
       }
       this.pane = index;
+    })
+  }
+
+  /** 左侧栏设置入口：位于浮窗 / 核心开关上方 */
+  @Builder
+  settingsSwitch() {
+    Column({ space: 6 }) {
+      Stack() {
+        Column()
+          .width(44)
+          .height(44)
+          .borderRadius(22)
+          .backgroundColor(this.settingsOpen ? '#E9F1FF' : '#F0F0F2')
+        Text('⚙')
+          .fontSize(20)
+          .fontColor(this.settingsOpen ? '#0A59F7' : '#6B6B70')
+      }
+      Text('设置')
+        .fontSize(11)
+        .fontColor(this.settingsOpen ? '#0A59F7' : '#6B6B70')
+    }
+    .width('100%')
+    .height(88)
+    .justifyContent(FlexAlign.Center)
+    .onClick(() => {
+      this.settingsOpen = !this.settingsOpen;
     })
   }
 
@@ -278,6 +392,7 @@ struct Shell {
       this.railItem(2, '>_', 'Terminal')
 
       Blank()
+      this.settingsSwitch()
       this.pipSwitch()
 
       Column({ space: 6 }) {
@@ -309,6 +424,245 @@ struct Shell {
     .height('100%')
     .padding({ top: 14, bottom: 14 })
     .backgroundColor(Color.White)
+  }
+
+  @Builder
+  sourceChip(s: UpdateSource) {
+    Text(s.label)
+      .fontSize(13)
+      .fontColor(this.updateSourceId === s.id ? '#0A59F7' : '#5B5B60')
+      .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+      .borderRadius(14)
+      .backgroundColor(this.updateSourceId === s.id ? '#E9F1FF' : '#F4F5F7')
+      .onClick(() => this.selectSource(s.id))
+  }
+
+  @Builder
+  settingsOverlay() {
+    Stack({ alignContent: Alignment.Center }) {
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor('#66000000')
+        .onClick(() => {
+          if (!this.installing) {
+            this.settingsOpen = false;
+          }
+        })
+
+      Column() {
+        Row() {
+          Column({ space: 3 }) {
+            Text('设置')
+              .fontSize(24)
+              .fontWeight(FontWeight.Bold)
+              .fontColor('#1C1C1E')
+            Text(`dsh-ohos v${this.currentVersion}`)
+              .fontSize(12)
+              .fontColor('#8A8A8E')
+          }
+          .alignItems(HorizontalAlign.Start)
+
+          Blank()
+
+          Button('关闭')
+            .height(34)
+            .fontSize(13)
+            .fontColor('#3C3C43')
+            .backgroundColor('#F0F0F2')
+            .enabled(!this.installing)
+            .onClick(() => {
+              this.settingsOpen = false;
+            })
+        }
+        .width('100%')
+        .padding({ left: 24, right: 24, top: 20, bottom: 14 })
+
+        Divider()
+          .color('#EEEEF0')
+
+        Scroll() {
+          Column({ space: 14 }) {
+            Text('应用更新')
+              .fontSize(17)
+              .fontWeight(FontWeight.Medium)
+              .fontColor('#1C1C1E')
+
+            Row() {
+              Text('当前版本')
+                .fontSize(14)
+                .fontColor('#5B5B60')
+              Blank()
+              Text('v' + this.currentVersion)
+                .fontSize(14)
+                .fontWeight(FontWeight.Medium)
+                .fontColor('#1C1C1E')
+            }
+            .width('100%')
+
+            if (this.latestVersion.length > 0) {
+              Row() {
+                Text('最新版本')
+                  .fontSize(14)
+                  .fontColor('#5B5B60')
+                Blank()
+                Text('v' + this.latestVersion)
+                  .fontSize(14)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.updateAvailable ? '#0A59F7' : '#1C1C1E')
+              }
+              .width('100%')
+            }
+
+            Text('更新源')
+              .fontSize(14)
+              .fontColor('#5B5B60')
+
+            Row({ space: 8 }) {
+              ForEach(UPDATE_SOURCES, (s: UpdateSource) => {
+                this.sourceChip(s)
+              }, (s: UpdateSource) => s.id)
+            }
+            .width('100%')
+
+            if (this.updateSourceId === 'custom') {
+              TextInput({ text: this.updateCustomBase, placeholder: 'http://127.0.0.1:8800' })
+                .height(42)
+                .fontSize(13)
+                .backgroundColor('#F4F5F7')
+                .borderRadius(10)
+                .padding({ left: 12, right: 12 })
+                .onChange((value: string) => {
+                  this.updateCustomBase = value;
+                })
+              Text('自定义源填写 API 根地址（自动拼接 /repos/dengxiangtian114-cloud/dsh-ohos/releases/latest），也可填写完整 release API URL。')
+                .fontSize(11)
+                .fontColor('#8A8A8E')
+                .lineHeight(17)
+            }
+
+            Button(this.checking ? '检测中…' : '检测更新')
+              .height(42)
+              .fontSize(15)
+              .backgroundColor('#0A59F7')
+              .fontColor(Color.White)
+              .enabled(!this.checking && !this.installing)
+              .onClick(() => this.checkUpdate())
+
+            Text(this.updateMessage)
+              .fontSize(13)
+              .fontColor(this.updateAvailable ? '#0A59F7' : '#5B5B60')
+              .lineHeight(20)
+
+            if (this.releaseNotes.length > 0) {
+              Column({ space: 6 }) {
+                Text('更新说明')
+                  .fontSize(14)
+                  .fontColor('#5B5B60')
+                Text(this.releaseNotes)
+                  .fontSize(12)
+                  .fontColor('#3C3C43')
+                  .lineHeight(19)
+              }
+              .width('100%')
+              .alignItems(HorizontalAlign.Start)
+              .padding(12)
+              .borderRadius(10)
+              .backgroundColor('#F7F8FA')
+            }
+
+            Button(this.installing ? '正在更新…' : (this.updateAvailable ? `立即更新到 v${this.latestVersion}` : '立即更新'))
+              .height(44)
+              .fontSize(15)
+              .backgroundColor(this.updateAvailable ? '#0A59F7' : '#DADADF')
+              .fontColor(Color.White)
+              .enabled(this.updateAvailable && !this.installing && !this.checking)
+              .onClick(() => this.startUpdate())
+
+            Text('更新会保留 App 数据：DSH API Key、Agents Anywhere 登录、会话和已安装插件；仅刷新本项目随包插件。安装完成后应用会退出，请重新打开。')
+              .fontSize(12)
+              .fontColor('#8A8A8E')
+              .lineHeight(18)
+
+            Divider()
+              .color('#EEEEF0')
+
+            Text('项目与许可')
+              .fontSize(17)
+              .fontWeight(FontWeight.Medium)
+              .fontColor('#1C1C1E')
+
+            Row({ space: 10 }) {
+              Text(REPO_URL)
+                .fontSize(13)
+                .fontColor('#0A59F7')
+                .copyOption(CopyOptions.LocalDevice)
+                .layoutWeight(1)
+              Button('打开仓库')
+                .height(34)
+                .fontSize(12)
+                .backgroundColor('#F0F0F2')
+                .fontColor('#0A59F7')
+                .onClick(() => this.openRepo())
+            }
+            .width('100%')
+
+            Column({ space: 6 }) {
+              Text('本项目以 MITNC-1.0 发布。使用的其他 MIT 项目主要包括：')
+                .fontSize(12)
+                .fontColor('#5B5B60')
+                .lineHeight(19)
+              Text('• DeepSeek Harness (dsh) 及多数 @deepseek-ai 包 — MIT / Apache-2.0')
+                .fontSize(12)
+                .fontColor('#3C3C43')
+                .lineHeight(18)
+              Text('• Node.js (libnode) — MIT')
+                .fontSize(12)
+                .fontColor('#3C3C43')
+                .lineHeight(18)
+              Text('• @fellow99/node-bridge / node-runtime — MIT')
+                .fontSize(12)
+                .fontColor('#3C3C43')
+                .lineHeight(18)
+              Text('• dsh-pip-status — MIT')
+                .fontSize(12)
+                .fontColor('#3C3C43')
+                .lineHeight(18)
+              Text('• @agents-anywhere/dsh-bridge-next — MIT')
+                .fontSize(12)
+                .fontColor('#3C3C43')
+                .lineHeight(18)
+              Text('• dsh-cua-harmonyos — 本项目 (MITNC-1.0)')
+                .fontSize(12)
+                .fontColor('#3C3C43')
+                .lineHeight(18)
+              Text('完整第三方清单见仓库 THIRD_PARTY_NOTICES.md。')
+                .fontSize(11)
+                .fontColor('#8A8A8E')
+                .lineHeight(17)
+                .margin({ top: 4 })
+            }
+            .width('100%')
+            .alignItems(HorizontalAlign.Start)
+          }
+          .width('100%')
+          .padding({ left: 24, right: 24, top: 16, bottom: 24 })
+          .alignItems(HorizontalAlign.Start)
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .scrollBar(BarState.Auto)
+      }
+      .width('82%')
+      .constraintSize({ maxWidth: 760, minWidth: 300 })
+      .height('88%')
+      .backgroundColor(Color.White)
+      .borderRadius(20)
+      .clip(true)
+    }
+    .width('100%')
+    .height('100%')
+    .zIndex(20)
   }
 
   build() {
@@ -388,6 +742,10 @@ struct Shell {
             .justifyContent(FlexAlign.Center)
             .backgroundColor('#FAFAFB')
             .zIndex(4)
+          }
+
+          if (this.settingsOpen) {
+            this.settingsOverlay()
           }
         }
         .layoutWeight(1)

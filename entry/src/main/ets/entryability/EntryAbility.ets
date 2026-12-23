@@ -6,6 +6,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { startSelfDebug, stopSelfDebug } from '../agent/SelfDebug';
 import { PipCard, PIP_W, PIP_H } from '../agent/PipCard';
+import { CuaBridge } from '../agent/CuaBridge';
 import { PipView, getPipView, isPipEnabled, loadPipEnabled, setPipForeground, setPipListener } from '../agent/PipNote';
 
 const DOMAIN = 0x0000;
@@ -56,6 +57,7 @@ export default class EntryAbility extends UIAbility {
     this.context.getApplicationContext().setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET);
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onCreate');
     loadPipEnabled(this.context.filesDir);
+    CuaBridge.init(this.context);
     this.bootSelfDebug();
   }
 

@@ -31,6 +31,10 @@
     {
       "name": "perm_reason",
       "value": "用于 DSH 设备自动化、终端与文件调试"
+    },
+    {
+      "name": "cua_control_reason",
+      "value": "供 DSH 电脑操作插件注入点击和按键事件"
     }
   ]
 }

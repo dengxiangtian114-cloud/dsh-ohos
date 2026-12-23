@@ -19,6 +19,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { HdcClient, LogFn } from '../hdc/HdcClient';
 import { CMD_CHANNEL_CLOSE, CMD_ECHO_RAW, fromUtf8 } from '../hdc/HdcProto';
 import { PipView, getPipCompleted, getPipView, isPipDone, isPipPending, isPipRunning, setAgentState } from './PipNote';
+import { CuaBridge, CuaResult } from './CuaBridge';
 
 interface RpcReq {
   op: string;
@@ -350,6 +351,11 @@ export class RpcServer {
       resp.ok = true;
       resp.msg = 'hdc=' + (this.client.connected ? 'ok' : 'down') + ' sessions=' + this.sess.size
         + ' shots=' + this.shotDir;
+    } else if (req.op === 'cua') {
+      const cuaRes: CuaResult = await CuaBridge.handle(req.cmd ?? '', req.data ?? '');
+      resp.ok = cuaRes.ok;
+      resp.out = cuaRes.json;
+      resp.msg = cuaRes.msg;
     } else if (req.op === 'shot') {
       const shot: ShotResult = await this.takeShot();
       resp.ok = shot.ok;

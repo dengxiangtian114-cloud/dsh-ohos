@@ -1,0 +1,11 @@
+{
+  "name": "dsh-ohos-market-probe",
+  "version": "0.1.0",
+  "description": "Plugin market install probe for dsh-ohos.",
+  "type": "module",
+  "main": "./index.js",
+  "exports": { ".": "./index.js", "./package.json": "./package.json" },
+  "files": ["index.js", "cordis.patch.yml", "README.md"],
+  "license": "MIT",
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+}

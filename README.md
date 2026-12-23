@@ -1,14 +1,14 @@
 # dsh-ohos
 
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/release-v0.1.0-blue.svg)](https://github.com/dengxiangtian114-cloud/dsh-ohos/releases)
+[![Release](https://img.shields.io/badge/release-v0.2.0-blue.svg)](https://github.com/dengxiangtian114-cloud/dsh-ohos/releases/tag/v0.2.0)
 
 把 [DeepSeek Harness (dsh)](https://github.com/deepseek-ai/dsh) 装进 HarmonyOS / OpenHarmony 设备的 ArkTS 外壳：
-应用内嵌 libnode 运行 `dsh web`，用 ArkWeb 呈现界面，并提供 Agents Anywhere 面板、终端、设备内自调试（8787）和后台画中画状态浮窗。
+应用内嵌 libnode 运行 `dsh web`，用 ArkWeb 呈现界面，并提供 Agents Anywhere 面板、终端、设备内自调试（8787）、后台画中画状态浮窗，以及设置页里的手动应用更新。
 
-- **应用版本**：v0.1.0（`versionName: 0.1.0`）
+- **应用版本**：当前源码树 v0.2.0（`versionName: 0.2.0`，`versionCode: 1000001`，可从旧 1.0.0/1000000 覆盖升级）
 - **内置 dsh**：`@deepseek-ai/dsh@0.3.0-rc.4`（随 Release 的 payload 包提供）
-- **目标系统**：HarmonyOS / OpenHarmony API 26（arm64）。外壳已在 `OpenHarmony 7.0.0.130` 平板与 `OpenHarmony 7.0.0.111` 手机上运行；v0.1.0 内置的 dsh 0.3.0-rc.4 在 DevEco Studio 的 HarmonyOS 7.0.1 模拟器上完成全新安装验证
+- **目标系统**：HarmonyOS / OpenHarmony API 26（arm64）。外壳已在 `OpenHarmony 7.0.0.130` 平板与 `OpenHarmony 7.0.0.111` 手机上运行；v0.2.0（内置 dsh 0.3.0-rc.4）在 HarmonyOS 7.0.1 模拟器与 MatePad Mini 真机完成验证
 - **应用包名**：`com.xiang.matepadshell`（可在 `AppScope/app.json5` 修改）
 - **许可证**：MIT + No Claude License (MITNC-1.0)，见 [LICENSE](LICENSE)
 
@@ -28,16 +28,42 @@
 
 > 上游 dsh 本身支持 Linux / macOS / Windows 的 Node 环境；本项目交付的是 HarmonyOS 客户端，以上为实际测试范围。
 
-## Release 资产（v0.1.0）
+## v0.2.0 更新内容（2026-12-23）
 
-源码仓库不存放大二进制；以下文件发布在 [Releases](https://github.com/dengxiangtian114-cloud/dsh-ohos/releases/tag/v0.1.0)：
+v0.2.0 新增以下能力：
+
+1. **HarmonyOS CUA provider `dsh-cua-harmonyos`**
+   - 通过 `installCua(ctx, config, backend)` 接入 DSH 0.3.0 原生 computeruse；内存双工 channel，不 spawn helper。
+   - 模型工具：`getCapabilities`、`getApp`、`getState`、`screenshot`、`click`/`invoke`（支持 elementId 或坐标）、`typeText`、`pressKey`、`drag`、`scroll` 等。
+   - `bootstrap.js` 的 `patchCuaPlatform()` 给 `dsh-cua` 增加 `harmonyos` 权限分支；`cordis.patch.yml` 启用 `ui-cua` 并插入 provider。
+   - UI 树和输入优先经宿主桥 `tools/cua-host-bridge.mjs`（`hdc rport tcp:8790 tcp:8790` + `hdc shell uitest/uinput`）；设备内 `/sh` 连通时可直接走 8787。
+   - 模拟器实测：模型调用 `cua.getCapabilities()` 返回 `platform: harmonyos`，`getApp` 选中设备屏幕，`getState` 返回通过 `uitest dumpLayout` 解析的 UI 树，模型回复 DONE；provider 自检截图 2880×1920 PNG 约 327KB。
+2. **应用内直接安装插件（无 pnpm/git）**
+   - 纯 JS `execa-ohos.js` 经 `patchPluginManagerOhos()` 注入 `@deepseek-ai/dsh-plugin-manager`，实现 `pnpm view / config get registry / add / install / remove` 子集（本地目录、本地/远程 tarball、registry 自包含 bundle）。
+   - 模拟器界面「插件 → 添加插件 → 本地目录」安装 `dsh-ohos-install-probe` 成功并显示「已安装」；RPC `installBundle` / `removeBundle` 均验证通过。
+   - 限制：不递归安装 npm 依赖、不处理 build scripts、不支持 `git` 依赖；详细说明见 [docs/PLUGINS.md](docs/PLUGINS.md)。
+3. **通道路由与插件市场**
+   - `dsh-cua-harmonyos` 在 `getGuidance()` 与独立 system prompt section `dsh-ohos:channel-routing` 中写入规则：**应用内使用 `cua`，应用外使用开发者调试**。开发者调试先查 `http://127.0.0.1:8787/info`（真机 hdc=ok 时走 `/sh?cmd=`），8710 不可达时回退宿主桥 `http://127.0.0.1:8790/run?cmd=`。
+   - 种子 profile 启用官方 `@deepseek-ai/dsh-experimental-plugin-market-bundle`，插件页出现「发现」tab；默认索引为空，可在「添加索引源」中配置 JSON/Git 索引。模型也可用内置 `plugin_manager` 工具的 `install_bundle` 自行安装。
+   - 模拟器实测：模型引用规则并调用 `cua.getCapabilities()` 得到 `platform: harmonyos`，经 8790 执行 `echo ROUTE2_OK` 成功；市场 UI 安装 `dsh-ohos-market-probe` 并启用，模型自行安装 `dsh-ohos-model-probe`，两者 fiber 均 active、设备日志均出现 `[... ] ACTIVE`。可重复的测试夹具在 `tools/market-fixture/`。
+4. **设置与应用内更新（应用 v0.2.0）**
+   - 左下角「浮窗 / 核心」开关上方新增「设置」入口：显示当前版本，手动「检测更新」，可选 **GitHub 直连 / 境内镜像（gh-proxy.com）/ 自定义源**；同时展示仓库地址与 MIT 项目清单。
+   - 更新时下载 Release 中的 `.hap`（优先已签名包，回退未签名包）、校验 SHA-256，模拟器经宿主桥 `hdc install -r`、真机经设备内 hdc `bm install -r`（8787 `hdc=ok`）覆盖安装；不卸载应用，安装完成后提示重新打开应用。
+   - `bootstrap.js` 的用户种子同步升级为 v2 标记：种子变化时保留 `.dsh/.credentials.yaml` 和用户 `cordis.patch.yml`，合并 profile 的 `bundles` / `dependencies`（保留用户自行安装的插件与市场 bundle），随后刷新随包插件和插件安装 shim；`~/.agents-anywhere` 等种子之外的目录不触碰。
+   - 模拟器实测：0.2.0 设置页的 GitHub 直连、境内镜像检测均正常（v0.1.0 < 0.2.0）；自定义源夹具的 v0.2.1 由检测→安装→重启后显示 v0.2.1，`market-probe`、`model-probe` 仍 active，`.credentials.yaml` 保留（2493 B，重启后由 DSH 正常更新）。可重复夹具在 `tools/update-fixture/`。
+   - 真机实测：MatePad Mini（OpenHarmony 7.0.0.130）从 `1.0.0/1000000` 覆盖安装到 `0.2.0/1000001`，会话与配置保留；设置页正常打开并显示 `dsh-ohos v0.2.0`。
+
+## Release 资产（v0.2.0）
+
+源码仓库不存放大二进制；以下文件发布在 [Releases](https://github.com/dengxiangtian114-cloud/dsh-ohos/releases/tag/v0.2.0)：
 
 | 资产 | 用途 |
 |---|---|
-| `dsh-ohos-v0.1.0-unsigned.hap` | 未签名的应用包（约 280 MB）。需用 DevEco Studio 自动签名后再安装，见下文 |
+| `dsh-ohos-v0.2.0-unsigned.hap` | 未签名的应用包（约 280 MB）。需用 DevEco Studio 自动签名后再安装，见下文 |
+| `dsh-ohos-v0.2.0-signed-debug.hap` | 作者调试 Profile 签名的应用包（约 282 MB，包含 MatePad Mini / 模拟器登记设备）；可用于作者设备与已登记模拟器直接安装，也是应用内更新在这台平板上的安装包；其他设备请使用未签名包自行签名 |
 | `dsh-payload-0.3.0-rc.4-ohos-arm64.tar.gz` | 裁剪并打好 OHOS 补丁的 dsh 负载（109,556,024 字节）；保存为 `entry/src/main/resources/resfile/dsh/dsh-payload.tar.gz` |
-| `dsh-native-libs-v0.1.0-arm64.tar.gz` | `entry/libs/arm64-v8a/` 的 59 个原生库（sharp/libvips 等，解压到该目录） |
-| `dsh-user-seed-v0.1.0.tar.gz` | 干净用户种子（空 `.credentials.yaml`、2 个插件、`tablet-self` 技能）；保存为 `entry/src/main/resources/resfile/dsh-user.tar.gz` |
+| `dsh-native-libs-v0.2.0-arm64.tar.gz` | `entry/libs/arm64-v8a/` 的 59 个原生库（sharp/libvips 等，解压到该目录） |
+| `dsh-user-seed-v0.2.0.tar.gz` | 干净用户种子（空 `.credentials.yaml`、3 个随包插件、`tablet-self` 技能）；保存为 `entry/src/main/resources/resfile/dsh-user.tar.gz` |
 | `SHA256SUMS` | 上述资产的 SHA-256 校验和 |
 
 GitHub 会自动附带两个源码压缩包（zip / tar.gz）。
@@ -55,17 +81,17 @@ GitHub 会自动附带两个源码压缩包（zip / tar.gz）。
    ```
 3. 从 Release 下载二进制资产并放到工程对应位置：
    ```bash
-   V=v0.1.0
+   V=v0.2.0
    BASE=https://github.com/dengxiangtian114-cloud/dsh-ohos/releases/download/$V
    curl -LO $BASE/dsh-payload-0.3.0-rc.4-ohos-arm64.tar.gz
-   curl -LO $BASE/dsh-native-libs-v0.1.0-arm64.tar.gz
-   curl -LO $BASE/dsh-user-seed-v0.1.0.tar.gz
+   curl -LO $BASE/dsh-native-libs-v0.2.0-arm64.tar.gz
+   curl -LO $BASE/dsh-user-seed-v0.2.0.tar.gz
    curl -LO $BASE/SHA256SUMS
    shasum -a 256 -c SHA256SUMS 2>/dev/null || sha256sum -c SHA256SUMS
    cp dsh-payload-0.3.0-rc.4-ohos-arm64.tar.gz entry/src/main/resources/resfile/dsh/dsh-payload.tar.gz
-   cp dsh-user-seed-v0.1.0.tar.gz entry/src/main/resources/resfile/dsh-user.tar.gz
+   cp dsh-user-seed-v0.2.0.tar.gz entry/src/main/resources/resfile/dsh-user.tar.gz
    mkdir -p entry/libs/arm64-v8a
-   tar -xzf dsh-native-libs-v0.1.0-arm64.tar.gz -C entry/libs/arm64-v8a
+   tar -xzf dsh-native-libs-v0.2.0-arm64.tar.gz -C entry/libs/arm64-v8a
    ```
 4. 构建并签名（在 DevEco Studio 中）：打开工程 → `文件 → 项目结构 → 签名配置`，勾选 **自动生成签名文件**（需登录华为开发者账号并连接目标设备/模拟器，自动签名会把设备 UDID 与项目声明的 ACL 写入调试 Profile）→ 确定。
    - 命令行构建（签名由 IDE 配置驱动）：
@@ -82,34 +108,45 @@ GitHub 会自动附带两个源码压缩包（zip / tar.gz）。
 
 ### 方式 B：直接使用未签名 HAP
 
-下载 `dsh-ohos-v0.1.0-unsigned.hap` 后，可在 DevEco Studio 的「项目结构 → 签名配置」中配置签名项目，或把 HAP 放到已配置好签名的工程里执行签名工具。没有签名配置的 HAP 不能直接安装到 HarmonyOS 设备；模拟器在开发者模式下可接受未签名 HAP（本次测试即如此）。
+下载 `dsh-ohos-v0.2.0-unsigned.hap` 后，可在 DevEco Studio 的「项目结构 → 签名配置」中配置签名项目，或把 HAP 放到已配置好签名的工程里执行签名工具。没有签名配置的 HAP 不能直接安装到 HarmonyOS 设备；模拟器在开发者模式下可接受未签名 HAP（本次测试即如此）。
+
+也可直接使用 `dsh-ohos-v0.2.0-signed-debug.hap`（作者调试 Profile，仅适用于已登记设备与对应模拟器）；其他设备安装时会因签名/Profile 不匹配被系统拒绝，需使用未签名包自行签名。
 
 ## 功能概览
 
 | 模块 | 说明 |
 |---|---|
-| 主界面 | `entry/src/main/ets/pages/Shell.ets`：左侧栏（dsh-ohos / Agents / Terminal），底部核心启停与画中画开关；DSH 页面载入 `127.0.0.1:3081` |
+| 主界面 | `entry/src/main/ets/pages/Shell.ets`：左侧栏（dsh-ohos / Agents / Terminal），底部设置、核心启停与画中画开关；DSH 页面载入 `127.0.0.1:3081` |
 | Agents Anywhere | WebView 打开 `https://web.agents-anywhere.com/`，仅注入浅色主题；不携带账号密码、自动登录脚本 |
 | Terminal / 自调试 | `entry/src/main/ets/agent/SelfDebug.ets` 在 `127.0.0.1:8787` 提供 `/info` `/shot` `/sh` `/debug` `/log` `/agentstate` 等端点；设备内命令经内部 hdc 通道到 `127.0.0.1:8710` |
 | 核心启停 | `entry/src/main/ets/entryability/EntryAbility.ets` + `resfile/node/bootstrap.js`：worker 启动 `dsh web`，控制口 `127.0.0.1:3999/__core/{status,start,stop}` |
 | 后台运行 | 退后台申请 `dataTransfer` 连续任务并续期；回前台释放 |
 | 画中画浮窗 | 系统 PiP 小窗显示 DSH 状态（空闲 / 运行中 / 等待审批 / 完成），回前台自动关闭；不依赖受限悬浮窗权限 |
 | 文件预览 | `bootstrap.js` 的 `patchResourceAddress()` 修复 ArkWeb 对 `dsh-resource:` URL 的解析差异，避免「文件资源服务不可用」 |
-| 随包插件 | `dsh-pip-status`、`@agents-anywhere/dsh-bridge-next@2.1.0`（后者用 profile 的 `compatibility.json` 允许运行在 0.3.0-rc.4） |
+| 随包插件 | `dsh-pip-status`、`@agents-anywhere/dsh-bridge-next@2.1.0`（用 profile 的 `compatibility.json` 允许运行在 0.3.0-rc.4）、`dsh-cua-harmonyos`（原生 computeruse provider） |
+| 电脑操作（CUA） | `dsh-cua-harmonyos` 经 `installCua` 接入 DSH 0.3.0 computeruse；`CuaBridge.ets` 提供应用内截图，UI 树/输入经宿主桥 `tools/cua-host-bridge.mjs` 或设备内 8787 `/sh` 调用 `uitest`/`uinput` |
+| 通道路由 | `dsh-cua-harmonyos` 的 `CHANNEL_ROUTING` 写入 provider guidance 和 systemPrompt：应用内用 `cua`，应用外用开发者调试（8787 `/sh`，不可用时回退 8790 宿主桥） |
+| 插件市场 | 种子启用 `@deepseek-ai/dsh-experimental-plugin-market-bundle`，插件页「发现」tab 支持添加索引源并安装/启用；模型可用 `plugin_manager` 工具安装 bundle |
+| 插件安装 | `node/execa-ohos.js` 经 `patchPluginManagerOhos()` 注入 plugin-manager，纯 JS 支持本地目录、tarball 与 registry 自包含 bundle 的查询/安装/卸载 |
+| 设置与应用内更新 | 左下角「设置」打开 `Shell.ets` 设置面板：当前版本、手动检测（GitHub 直连 / 境内镜像 / 自定义源）、立即更新、仓库地址与 MIT 清单；`UpdateManager.ets` 负责 Release 查询、SHA-256 校验及经宿主桥/设备内 hdc 安装 |
 
 ## 仓库结构
 
 ```text
-├── AppScope/                              # 应用级配置与图标（v0.1.0）
+├── AppScope/                              # 应用级配置与图标（v0.2.0）
 ├── entry/
 │   ├── libs/arm64-v8a/                    # 原生库（从 Release 资产恢复，不入库）
-│   ├── src/main/ets/                      # ArkTS：Shell、EntryAbility、PiP、RPC、HdcClient、Terminal
+│   ├── src/main/ets/                      # ArkTS：Shell、EntryAbility、PiP、RPC、HdcClient、Terminal、CuaBridge、UpdateManager
 │   ├── src/main/cpp/                      # libpipdraw.so（PiP 画布）
 │   └── src/main/resources/resfile/
-│       ├── node/bootstrap.js              # 运行时 OHOS 平台补丁（幂等）
+│       ├── node/bootstrap.js              # 运行时 OHOS 平台补丁（flock/CUA/插件安装 shim 等，幂等）
+│       ├── node/execa-ohos.js             # plugin-manager 的纯 JS pnpm/execa 兼容层
 │       ├── dsh/dsh-payload.tar.gz         # 预构建 dsh 负载（Release 资产恢复）
-│       └── dsh-user.tar.gz                # 干净用户种子（Release 资产恢复）
+│       └── dsh-user.tar.gz                # 干净用户种子（当前开发版含 3 个随包插件）
 ├── docs/                                  # 权限、插件、自调试文档
+├── tools/cua-host-bridge.mjs              # 开发/模拟器宿主桥：/run 用 hdc shell 执行 uitest/uinput，/install-hap 安装更新 HAP
+├── tools/market-fixture/                  # 插件市场/模型自装的本地测试 registry 与两个探针 bundle
+├── tools/update-fixture/                  # 应用内更新的本地 Release API/HAP 夹具（v0.2.1 测试包）
 ├── scripts/patch-libnode.py               # libnode 体积/依赖修补辅助脚本
 ├── oh-package.json5 / oh-package-lock.json5
 ├── build-profile.json5                    # 不含个人签名配置
@@ -118,8 +155,12 @@ GitHub 会自动附带两个源码压缩包（zip / tar.gz）。
 
 ## 首次运行与配置
 
-- 首次启动会把 `dsh-user.tar.gz` 解到应用沙箱 `.dsh/`；种子包含干净的 `profiles/web/cordis.patch.yml`（仅 `ui-chat transcriptView: verbose`）、空 `.credentials.yaml`（mode 600）、`profiles/web/package.json`、`profiles/web/compatibility.json`、两个插件及最小依赖 `profile-deps/`、`skills/tablet-self/SKILL.md`。
+- 首次启动会把 `dsh-user.tar.gz` 解到应用沙箱 `.dsh/`；种子包含干净的 `profiles/web/cordis.patch.yml`（仅 `ui-chat transcriptView: verbose`）、空 `.credentials.yaml`（mode 600）、`profiles/web/package.json`（开启官方 `dsh-experimental-plugin-market-bundle`）、`profiles/web/compatibility.json`、三个随包插件（`dsh-pip-status`、`@agents-anywhere/dsh-bridge-next`、`dsh-cua-harmonyos`）及最小依赖 `profile-deps/`、`skills/tablet-self/SKILL.md`。
+- **插件市场索引**：插件页「发现」默认没有索引源；在「添加索引源」填入 JSON 或 Git 索引后即可浏览/安装。测试夹具 `node tools/market-fixture/server.mjs` 提供 `http://127.0.0.1:8801/index.json`，模拟器需先 `hdc -t 127.0.0.1:16555 rport tcp:8801 tcp:8801`；模型自装时 `plugin_manager` 的工具调用在默认「工作区内修改」模式下需要点「允许一次」。
+- **通道路由**：`dsh-cua-harmonyos` 的 `CHANNEL_ROUTING` 随 provider guidance 和 systemPrompt 注入；应用内 UI 操作走 `cua`，应用外 shell/系统操作走开发者调试。模拟器上 8787 的 `hdc=down` 时自动回退宿主桥 8790（`/ping` 可用后 `/run?cmd=`），真机则以 8787 `/info` 返回 `hdc=ok` 为准。
+- **设置与更新**：点左下角齿轮「设置」→「检测更新」。GitHub 直连使用 `api.github.com`；境内镜像使用 `gh-proxy.com` 代理 API 与下载地址；自定义源可填 API 根地址或完整 release API URL。模拟器测试时可用 `tools/update-fixture/server.mjs` 启动本地夹具并 `hdc -t 127.0.0.1:16555 rport tcp:8800 tcp:8800`，在设置里选「自定义源」`http://127.0.0.1:8800`（详见其 README）；真实模拟器/真机安装更新依赖 8790 宿主桥或 8787 设备内 hdc。
 - **API Key**：在 DSH 界面「添加 API Key」中填入，保存在设备内 `.dsh/.credentials.yaml` 的 `DEEPSEEK_API_KEY`；仓库与种子不包含任何 key。
+- **CUA 宿主桥**（模拟器或 USB 真机开发时）：在 Mac 上运行 `node tools/cua-host-bridge.mjs`（默认 `127.0.0.1:8790`，hdc 目标 `127.0.0.1:16555`），再执行 `hdc -t 127.0.0.1:16555 rport tcp:8790 tcp:8790`；设备内插件即可通过该桥调用 `uitest`/`uinput`。真机请用 `CUA_HDC_TARGET=<key>` 指定 hdc 目标（详见 [docs/PLUGINS.md](docs/PLUGINS.md)）。
 - **模型默认值**：DSH 0.3.0 的 `@deepseek-ai/dsh-base` 默认 `agent-default-model: deepseek-official / deepseek-flash`，内置官方模型目录 `DeepSeek-V4.1-Flash` 与 `DeepSeek-V4-Pro`；不再需要旧版 `llm-deepseek` / `agent-default-model` 覆写，也移除了会触发 0.3.0 校验失败的 `imageMaxBytes` 字段。
 - **文件删除**：0.3.0 的 `dsh-tool-fs` 默认 `applyPatch = edit = true`；`standard` / `ptc` / `cordis` 等预设自带 `apply_patch`（`*** Delete File:` / `Move to:`），不再需要旧版整段 preset 覆写；`minimal` 仍只读。
 - **自调试端口 8787**：应用启动即监听；USB 纯调试需在设备上执行 `hdc tmode port 8710` 让设备内 hdc 回连，或开启无线调试。
@@ -140,6 +181,9 @@ GitHub 会自动附带两个源码压缩包（zip / tar.gz）。
 - ArkWeb 的文件预览兼容补丁需在启动日志看到 `resource protocol patch applied`；若缺失会有「文件资源服务不可用」。
 - PiP 小窗尺寸由系统 WMS 决定；应用按比例自绘状态卡。
 - 0.3.0 移除了旧版 `llm-deepseek` 的 `imageMaxBytes` schema；升级后请使用上面的最小种子，不要继续使用 0.2.2 的旧 `cordis.patch.yml`。
+- **CUA 限制**：当前 `dsh-cua-harmonyos` 只操作当前屏幕/前景应用；`getApp`/`listWindows` 是单一虚拟设备屏幕，不提供后台应用多窗口独立控制。截图由应用内 `@ohos.screenshot.capture` 完成；UI 树与输入动作依赖 `uitest`/`uinput` 所在的调试通道（模拟器宿主桥，或真机上 8787 `/sh` 已连通的设备内 hdc），普通未开调试设备上无法获得这两项能力。
+- **插件安装限制**：`execa-ohos.js` 只支持自包含 bundle（或本地目录/tarball），不递归安装 npm 依赖、不处理 build scripts，也不支持 `git` 依赖；安装带第三方 npm 依赖的插件需先打包成自包含 bundle 或通过种子预装。参数与日志兼容原版 plugin-manager，失败时会写 `.plugin-manager/logs/`。
+- **应用内更新限制**：更新检测和下载走应用所在设备的网络；安装阶段必须存在可用的覆盖安装通道（模拟器 `tools/cua-host-bridge.mjs` 的 `/install-hap`，或真机 8787 `hdc=ok` 时的 `bm install -r`）。两种通道都不可用时仍可检测版本，但界面会提示更新失败；也可从 Release 手动下载并用 DevEco/hdc 安装覆盖。自定义源夹具的 v0.2.1 仅用于测试，不是正式发布版本。
 - API key 仅保存在本机应用沙箱；卸载应用会清除。
 
 ## 许可证与第三方声明
@@ -152,10 +196,12 @@ GitHub 会自动附带两个源码压缩包（zip / tar.gz）。
 
 ## 文档
 
-- [docs/PLUGINS.md](docs/PLUGINS.md) — 随包插件、最小种子与兼容性
+- [CHANGELOG.md](CHANGELOG.md) — 版本更新内容（v0.2.0 / v0.1.0）
+- [docs/PLUGINS.md](docs/PLUGINS.md) — 随包插件、最小种子、CUA provider、插件安装 shim 与兼容性
 - [docs/PERMISSIONS.md](docs/PERMISSIONS.md) — 权限、ACL 与 JIT 必需权限
 - [docs/SELF-DEBUG.md](docs/SELF-DEBUG.md) — 设备内自调试、平台补丁与 0.3.0 升级排障
 - [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) — 第三方组件许可提示
+- [tools/update-fixture/README.md](tools/update-fixture/README.md) — 应用内更新夹具（构建 mock 版本、启动 Release API、模拟器验证步骤与预期结果）
 
 ## 致谢
 

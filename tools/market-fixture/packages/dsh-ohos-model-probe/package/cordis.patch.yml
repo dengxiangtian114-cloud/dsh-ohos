@@ -1,0 +1,3 @@
+- insert:
+    - id: model-probe
+      name: dsh-ohos-model-probe
