@@ -1,5 +1,32 @@
 # Changelog
 
+## v0.2.8（2026-12-24）
+
+应用版本：`versionName: 0.2.8`，`versionCode: 1000009`（可从 `0.2.7 / 1000008` 及更早版本覆盖升级）。
+
+### 变更
+
+- **修复真机应用内更新报 `error: no signature file`（code:9568320）**
+  - 现象：真机 v0.2.6 应用内更新 v0.2.7 时，下载 100% 后安装阶段报 `安装失败: error: failed to install bundle. code:9568320 error: no signature file.`；本地 signed HAP 经 `hap-sign-tool` 验证签名正常，问题出在设备内上传的 `/data/local/tmp/dsh-ohos-update.hap` 可能被截断/写坏（HAP 签名块位于文件尾部，丢失即被判无签名），旧实现没有核对远端文件。
+  - `HdcClient.pushFile()`：`WAKEUP`/`CHECK` 改为严格串行等待 `tcp.send` 完成；BEGIN 等待 8 秒；原生数据块上限从 448 KiB 降到 256 KiB（稳定缓冲仍 48 KiB）；所有失败分支统一发送 `CHANNEL_CLOSE`，避免残留 hdcd 任务。
+  - `HdcClient.pushFileFallback()`：base64 回退块从 32 KiB 原始数据改为 12 KiB（约 16 KiB base64）；截断与分块写入命令追加 `&& echo __DSH_OK__ || echo __DSH_FAIL__` 哨兵，`exec` 通道正常关闭不再被误当作写入成功。
+  - `UpdateManager.installLocalFile()`：原生或回退写入后经设备 `sha256sum` 核对远端 SHA-256，必须与本地更新包期望值一致才执行 `bm install -r -p`；不符立即停止并提示远端/期望摘要。下载完成与缓存命中路径都会传入 `expectedHash`。
+
+### 模拟器验证（HarmonyOS 7.0.1，API 26，arm64）
+
+- 环境：`Emulator -start "MatePad Pro 13" -bootMode coldboot` 冷启动 + 本地 mock hdcd（模拟器无真实 hdcd）；8192 B signed 测试目标。
+- 原生链路：`WAKEUP→CHECK→BEGIN→DATA→FINISH` 上传后远端 SHA-256 与目标一致，界面显示安装完成。
+- corrupt-native-64：mock 截断原生上传后远端 SHA-256 不符，自动回退 base64，重新校验一致后执行 `bm install` 并显示完成。
+- reject-file：mock 拒绝原生文件通道，直接走带哨兵的 base64 回退，远端 SHA-256 一致并安装完成；每条写入命令、`sha256sum`、`bm install` 调用都在 mock 日志中确认。
+- 最终 signed HAP 安装成功并启动，设置页显示 `dsh-ohos v0.2.8` / 当前版本 `v0.2.8`（`versionCode 1000009`）。
+
+### 说明
+
+- signed `dsh-ohos-v0.2.8-signed-debug.hap` 283,277,401 字节（sha256 `abdb3be7707bc9fa3ae2205531a698ca356deaf97d9e5b3a2904723b77ac405a`）；unsigned 281,487,575 字节（sha256 `bf11aafc52bfaaf620283954943f3dbdfcb48f3e9b57f80b9561a1d76e19cb5a`）。
+- 新增 `update-manifest.json`（v0.2.7 → v0.2.8）：506 块，复用 280,117,248 字节，网络 3,160,153 字节（约 3.01 MiB，46 个 Range 请求），清单 70,312 字节。
+- payload、用户种子、opencode 离线包沿用 v0.2.7；native-libs 内容相同，按 v0.2.8 重打包。Release 仍为 8 个资产。
+- 真机若 v0.2.6/v0.2.7 应用内更新仍报 `9568320 no signature file`，请先用电脑 `hdc install -r`（或宿主桥）安装一次 signed v0.2.8，后续更新会先核对远端 SHA-256 再安装。
+
 ## v0.2.7（2026-12-24）
 
 应用版本：`versionName: 0.2.7`，`versionCode: 1000008`（可从 `0.2.6 / 1000007` 及更早版本覆盖升级）。

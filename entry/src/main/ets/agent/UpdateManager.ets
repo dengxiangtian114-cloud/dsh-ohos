@@ -482,6 +482,21 @@ function shellQuote(p: string): string {
   return '\'' + p.replace(/'/g, '\'\\\'\'') + '\'';
 }
 
+function sha256FromOutput(out: string): string {
+  const m: RegExpMatchArray | null = out.match(/[0-9a-fA-F]{64}/);
+  return m !== null ? m[0].toLowerCase() : '';
+}
+
+/** 读取设备侧文件 SHA-256（toybox sha256sum；shell 走自调试 hdc exec）。 */
+async function remoteFileSha256(hdc: HdcClient, remotePath: string): Promise<string> {
+  try {
+    const r = await hdc.exec('sha256sum ' + shellQuote(remotePath), 120000);
+    return sha256FromOutput(r.out);
+  } catch (e) {
+    return '';
+  }
+}
+
 export class UpdateManager {
   static currentVersion(): string {
     try {
@@ -731,9 +746,9 @@ export class UpdateManager {
     }
   }
 
-  /** 把已就绪的本地 HAP 经原生 hdc 文件协议推到设备并 bm install。 */
+  /** 把已就绪的本地 HAP 经原生 hdc 文件协议推到设备，远端 SHA-256 核对通过后才 bm install。 */
   private static async installLocalFile(hdc: HdcClient | null, localFile: string, size: number,
-    onProgress: (p: UpdateProgress) => void): Promise<InstallOutcome> {
+    onProgress: (p: UpdateProgress) => void, expectedHash?: string): Promise<InstallOutcome> {
     const remote: string = '/data/local/tmp/dsh-ohos-update.hap';
     if (hdc === null) {
       return { ok: false, message: '更新包已下载并校验完成，但设备内调试通道未启动；请连接电脑或用调试通道后重试安装。' };
@@ -744,7 +759,16 @@ export class UpdateManager {
         return { ok: false, message: `更新包已下载并校验完成，但设备内 hdc 不可用（${msg}）；请检查调试通道后重试。` };
       }
     }
-    logInfo('pushing ' + size + ' bytes to ' + remote + ' via native hdc file');
+    let wantHash: string = expectedHash !== undefined ? expectedHash.toLowerCase() : '';
+    if (wantHash.length !== 64) {
+      try {
+        wantHash = sha256FileHex(localFile);
+      } catch (e) {
+        const err: Error = e as Error;
+        return { ok: false, message: '计算更新包 SHA-256 失败：' + err.message };
+      }
+    }
+    logInfo('pushing ' + size + ' bytes to ' + remote + ' via native hdc file, local sha256=' + wantHash);
     onProgress(makeProgress('正在写入设备', '原生 hdc 文件传输 ' + remote, 0, size, 0, 0, '当前写入速度'));
     let lastTime: number = Date.now();
     let lastSent: number = 0;
@@ -763,17 +787,46 @@ export class UpdateManager {
         sent, total, speed, pct, '当前写入速度'));
     };
     let wr = await hdc.pushFile(localFile, remote, onWrite);
-    if (!wr.ok) {
-      logInfo('native hdc file transfer failed, fallback to base64: ' + wr.out);
+    let uploaded: boolean = false;
+    let nativeErr: string = wr.out;
+    if (wr.ok) {
+      onProgress(makeProgress('正在校验写入', '核对设备侧文件 SHA-256…', size, size, 0, 100, '当前写入速度'));
+      const remoteHash: string = await remoteFileSha256(hdc, remote);
+      if (remoteHash === wantHash) {
+        uploaded = true;
+        logInfo('native hdc file transfer verified: ' + remoteHash);
+      } else {
+        nativeErr = '远端 SHA-256 不符（' +
+          (remoteHash.length > 0 ? remoteHash : '无法读取远端哈希') + '）';
+        logInfo('native hdc file transfer finished but verification failed: ' + nativeErr);
+      }
+    }
+    if (!uploaded) {
+      logInfo('native hdc file transfer failed, fallback to base64: ' + nativeErr);
       onProgress(makeProgress('正在写入设备', '原生文件传输不可用，改用兼容写入（base64 分块）…',
         0, size, 0, 0, '当前写入速度'));
       lastTime = Date.now();
       lastSent = 0;
       speed = 0;
       wr = await hdc.pushFileFallback(localFile, remote, onWrite);
+      if (!wr.ok) {
+        return { ok: false, message: '更新包写入设备失败：' + wr.out.substring(0, 160) };
+      }
+      onProgress(makeProgress('正在校验写入', '核对设备侧文件 SHA-256…', size, size, 0, 100, '当前写入速度'));
+      const remoteHash: string = await remoteFileSha256(hdc, remote);
+      if (remoteHash !== wantHash) {
+        logInfo('base64 file upload verification failed: want=' + wantHash + ' got=' +
+          (remoteHash.length > 0 ? remoteHash : 'none'));
+        return { ok: false,
+          message: '更新包写入设备后校验失败（远端 ' +
+            (remoteHash.length > 0 ? remoteHash.substring(0, 16) + '…' : '无 SHA-256') +
+            '，期望 ' + wantHash.substring(0, 16) + '…），已停止安装。' };
+      }
+      logInfo('base64 file upload verified: ' + remoteHash);
+      uploaded = true;
     }
-    if (!wr.ok) {
-      return { ok: false, message: '更新包写入设备失败：' + wr.out.substring(0, 160) };
+    if (!uploaded) {
+      return { ok: false, message: '更新包写入设备失败：' + nativeErr.substring(0, 160) };
     }
     onProgress(makeProgress('正在安装更新包', '执行 bm install -r -p（应用会退出）', size, size, 0, 100, '当前速度'));
     const r = await hdc.exec('bm install -r -p ' + shellQuote(remote), 300000);
@@ -881,7 +934,7 @@ export class UpdateManager {
         logInfo(`reuse downloaded ${targetSize} bytes: ${localFile}`);
         onProgress(makeDeltaProgress('下载完成', '复用已校验的更新包，无需重新下载',
           targetSize, targetSize, 0, '当前下载速度', targetSize, 0, false));
-        return await UpdateManager.installLocalFile(hdc, localFile, targetSize, onProgress);
+        return await UpdateManager.installLocalFile(hdc, localFile, targetSize, onProgress, expectedHash);
       }
       removeQuietly(localFile);
     }
@@ -1114,7 +1167,7 @@ export class UpdateManager {
     onProgress(makeDeltaProgress('下载完成',
       `资源比对完成：复用 ${shortBytes(reused)}，实际下载 ${shortBytes(network)}`,
       targetSize, targetSize, 0, '当前下载速度', reused, network, false));
-    return await UpdateManager.installLocalFile(hdc, localFile, targetSize, onProgress);
+    return await UpdateManager.installLocalFile(hdc, localFile, targetSize, onProgress, expectedHash);
   }
 
   private static async installViaHdc(ctx: common.UIAbilityContext, info: UpdateCheckResult,
