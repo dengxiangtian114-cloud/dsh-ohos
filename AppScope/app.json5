@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "com.xiang.matepadshell",
     "vendor": "xiang",
-    "versionCode": 1000007,
-    "versionName": "0.2.6",
+    "versionCode": 1000008,
+    "versionName": "0.2.7",
     "icon": "$media:layered_image",
     "label": "$string:app_name"
   }

@@ -422,7 +422,7 @@ export class RpcServer {
     } else if (path === '/debug') {
       // 以 App 自身权限查看沙箱内路径（shell/uid2000 读不了 App 沙箱）。
       ctype = 'application/json; charset=utf-8';
-      body = this.debugPath(cmd);
+      body = this.debugPath(cmd, query.indexOf('read=1') >= 0);
     } else if (path === '/log') {
       ctype = 'text/plain; charset=utf-8';
       body = this.logTail(cmd);
@@ -476,10 +476,14 @@ export class RpcServer {
     });
   }
 
-  private debugPath(p: string): string {
+  private debugPath(p: string, withContent: boolean = false): string {
     try {
       const target: string = p.length > 0 ? p : this.filesDir;
       const st: fs.Stat = fs.statSync(target);
+      if (withContent && !st.isDirectory() && st.size <= 2 * 1024 * 1024) {
+        const text: string = fs.readTextSync(target);
+        return '{"path":' + JSON.stringify(target) + ',"size":' + st.size + ',"content":' + JSON.stringify(text) + '}\n';
+      }
       let s: string = '{"path":' + JSON.stringify(target) + ',"isDir":' + (st.isDirectory() ? 'true' : 'false')
         + ',"size":' + st.size + ',"mode":"' + (st.mode & 0o7777).toString(8) + '"';
       if (st.isDirectory()) {

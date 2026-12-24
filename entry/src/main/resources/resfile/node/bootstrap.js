@@ -351,6 +351,7 @@ function mergeUserPackage(seedPkgRaw, userPkgRaw) {
   const seedDeps = (seedPkg && typeof seedPkg.dependencies === 'object' && seedPkg.dependencies) || {};
   const userDeps = (userPkg && typeof userPkg.dependencies === 'object' && userPkg.dependencies) || {};
   const deps = Object.assign({}, seedDeps, userDeps);
+  for (const removed of REMOVED_PLUGINS) delete deps[removed];
   if (Object.keys(deps).length > 0) merged.dependencies = deps;
   return merged;
 }
@@ -408,7 +409,33 @@ function ensureUserFiles() {
 
 const PLUGIN_PKGS = ['dsh-pip-status', '@agents-anywhere/dsh-bridge-next', 'dsh-cua-harmonyos'];
 // 用户可按需安装 opencode-go 等模型插件；不再在启动时清理 dsh-opencode-go。
-const REMOVED_PLUGINS = [];
+// DSH 0.4.0 移除了 workflow / Ralph 相关的包（官方 workflow-ralph-removal 升级指南）：
+// 旧 profile 残留这些 bundle 会导致 0.4.0 找不到包或预设挂载失败，升级时清理。
+const REMOVED_PLUGINS = [
+  '@deepseek-ai/dsh-workflow-ptc',
+  '@deepseek-ai/dsh-tool-workflow',
+  '@deepseek-ai/dsh-client-ui-workflow-run',
+  '@deepseek-ai/dsh-tool-ralph',
+  '@deepseek-ai/dsh-experimental-ralph-bundle',
+  '@deepseek-ai/dsh-workflow-worker-thread',
+];
+// 旧预设插件列表里按 name 匹配的已移除包/子插件（id 在不同版本里叫 workflow-ptc 或 model-workflow-ptc）。
+const REMOVED_PRESET_PLUGIN_NAMES = [
+  '@deepseek-ai/dsh-workflow-ptc',
+  '@deepseek-ai/dsh-tool-workflow',
+  '@deepseek-ai/dsh-client-ui-workflow-run',
+  '@deepseek-ai/dsh-tool-ralph',
+  '@deepseek-ai/dsh-workflow-worker-thread',
+  '@deepseek-ai/dsh-experimental-ralph-bundle',
+];
+// 顶层补丁里只按 id 覆盖已移除宿主/预设行的条目（没有 name 字段）。
+const REMOVED_PRESET_OVERRIDE_IDS = [
+  'workflow-ptc',
+  'model-workflow-ptc',
+  'tool-workflow',
+  'tool-ralph',
+  'workflow-worker-thread',
+];
 
 // 把随包携带的本机插件装进 profile 的 node_modules，并把它们加进 bundles 列表（幂等）
 // 旧版 dsh-ohos 的用户 cordis.patch.yml 里保存过 DSH 0.2.x 的模型配置。
@@ -420,6 +447,180 @@ const REMOVED_PLUGINS = [];
 // office 工具改由 office skill + tool-document 提供，PTC 改用 tool-registry-ptc，
 // standard 新增 tool-cordis。旧版在 cordis.patch.yml 里保存了整份预设，
 // 启动时会报 tool-office never started 导致无法创建会话。这里做等价迁移。
+// DSH 0.4.0 的 workflow-ralph-removal 迁移：旧 cordis.patch.yml 里保存的预设插件列表
+// 还引用已移除的 workflow / Ralph 包（不同历史版本的行 id 不一样，如 workflow-ptc /
+// model-workflow-ptc），0.4.0 挂载预设时会把它们报成 never started，新建会话直接失败。
+// 这里按包名删掉整条插件行，去掉仅服务于它们的 workflowEngine 隔离/注入以及
+// toolOrder 里的 workflow/ralph 项；其余用户预设与配置保持原样。行式处理保证幂等。
+function yamlIndent(line) {
+  const m = /^[ \t]*/.exec(line);
+  return m ? m[0].length : 0;
+}
+
+function yamlScalarValue(raw) {
+  const s = String(raw == null ? '' : raw).trim();
+  if (!s) return '';
+  if (s[0] === "'" || s[0] === '"') {
+    const quote = s[0];
+    let outText = '';
+    for (let i = 1; i < s.length; i++) {
+      const ch = s[i];
+      if (quote === '"' && ch === '\\' && i + 1 < s.length) { outText += s[i + 1]; i++; continue; }
+      if (ch === quote) {
+        if (quote === "'" && s[i + 1] === "'") { outText += "'"; i++; continue; }
+        return outText;
+      }
+      outText += ch;
+    }
+    return outText;
+  }
+  const hash = s.search(/\s+#/);
+  return (hash >= 0 ? s.slice(0, hash) : s).trim();
+}
+
+function filterYamlFlowList(line, key, banned) {
+  const re = new RegExp('^(\\s*' + key + ':\\s*)\\[([^\\]]*)\\](\\s*(?:#.*)?)$');
+  const m = re.exec(line);
+  if (!m) return { line, changed: false };
+  const items = m[2].trim() ? m[2].split(',').map((x) => x.trim()).filter(Boolean) : [];
+  const kept = items.filter((item) => banned.indexOf(yamlScalarValue(item)) === -1);
+  if (kept.length === items.length) return { line, changed: false };
+  return { line: m[1] + '[' + kept.join(', ') + ']' + m[3], changed: true };
+}
+
+function filterYamlFlowMap(line, key, banned) {
+  const re = new RegExp('^(\\s*' + key + ':\\s*)\\{([^}]*)\\}(\\s*(?:#.*)?)$');
+  const m = re.exec(line);
+  if (!m) return { line, changed: false };
+  const items = m[2].trim() ? m[2].split(',').map((x) => x.trim()).filter(Boolean) : [];
+  const kept = items.filter((item) => {
+    const colon = item.indexOf(':');
+    const k = yamlScalarValue(colon >= 0 ? item.slice(0, colon) : item);
+    return banned.indexOf(k) === -1;
+  });
+  if (kept.length === items.length) return { line, changed: false };
+  return { line: m[1] + '{' + kept.join(', ') + '}' + m[3], changed: true };
+}
+
+function previousYamlKey(lines, indent) {
+  for (let k = lines.length - 1; k >= 0; k--) {
+    const l = lines[k];
+    if (!l.trim() || /^\s*#/.test(l)) continue;
+    const ind = yamlIndent(l);
+    if (ind < indent) {
+      const m = /^\s*(?:-\s+)?['"]?([A-Za-z0-9_.-]+)['"]?\s*:/.exec(l);
+      return m ? m[1] : '';
+    }
+    if (ind === indent && !/^\s*-\s/.test(l)) {
+      const m = /^\s*['"]?([A-Za-z0-9_.-]+)['"]?\s*:/.exec(l);
+      return m ? m[1] : '';
+    }
+  }
+  return '';
+}
+
+// 删除变为空壳的 isolate/inject/toolOrder 键（只剩 workflowEngine 或 workflow/ralph 时）。
+function pruneEmptyRemovedKeys(lines) {
+  const out = [];
+  let changed = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const m = /^(\s*)(isolate|inject|toolOrder)\s*:\s*(?:#.*)?$/.exec(line);
+    if (m) {
+      const keyIndent = m[1].length;
+      let hasChild = false;
+      let j = i + 1;
+      while (j < lines.length) {
+        if (!lines[j].trim() || /^\s*#/.test(lines[j])) { j++; continue; }
+        const ind = yamlIndent(lines[j]);
+        if (ind > keyIndent || (ind === keyIndent && /^\s*-\s/.test(lines[j]))) hasChild = true;
+        break;
+      }
+      if (!hasChild) {
+        log('migrate removed empty', m[2], 'key');
+        changed++;
+        continue;
+      }
+    }
+    out.push(line);
+  }
+  return { text: out.join('\n'), changed };
+}
+
+function stripRemovedLegacyPresetRows(text) {
+  const lines = text.split(/\r?\n/);
+  const out = [];
+  let changed = 0;
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    const seq = /^(\s*)-(?:\s+(.*))?$/.exec(line);
+    if (seq) {
+      const indent = seq[1].length;
+      const rest = seq[2] || '';
+      const propIndent = rest ? line.length - rest.length : indent + 2;
+      let j = i + 1;
+      while (j < lines.length) {
+        const l = lines[j];
+        if (!l.trim() || /^\s*#/.test(l)) { j++; continue; }
+        if (yamlIndent(l) <= indent) break;
+        j++;
+      }
+      let id = '';
+      let name = '';
+      const first = /^([A-Za-z0-9_.-]+)\s*:\s*(.*)$/.exec(rest);
+      if (first) {
+        if (first[1] === 'id') id = yamlScalarValue(first[2]);
+        else if (first[1] === 'name') name = yamlScalarValue(first[2]);
+      }
+      for (let k = i + 1; k < j; k++) {
+        const l = lines[k];
+        if (!l.trim() || /^\s*#/.test(l)) continue;
+        if (yamlIndent(l) !== propIndent) continue;
+        const kv = /^([A-Za-z0-9_.-]+)\s*:\s*(.*)$/.exec(l.slice(propIndent));
+        if (!kv) continue;
+        if (kv[1] === 'id' && !id) id = yamlScalarValue(kv[2]);
+        else if (kv[1] === 'name' && !name) name = yamlScalarValue(kv[2]);
+      }
+      const removeByName = name && REMOVED_PRESET_PLUGIN_NAMES.indexOf(name) !== -1;
+      const removeOverride = indent === 0 && !name && REMOVED_PRESET_OVERRIDE_IDS.indexOf(id) !== -1;
+      if (removeByName || removeOverride) {
+        log('migrate removed legacy preset row', id || '(no id)', name || '(no name)', 'lines=', j - i);
+        changed++;
+        i = j;
+        continue;
+      }
+    }
+    let ln = line;
+    let lineChanged = false;
+    let res = filterYamlFlowList(ln, 'inject', ['workflowEngine']);
+    if (res.changed) { ln = res.line; lineChanged = true; }
+    res = filterYamlFlowMap(ln, 'isolate', ['workflowEngine']);
+    if (res.changed) { ln = res.line; lineChanged = true; }
+    res = filterYamlFlowList(ln, 'toolOrder', ['workflow', 'ralph']);
+    if (res.changed) { ln = res.line; lineChanged = true; }
+    if (/^\s*['"]?workflowEngine['"]?\s*:\s*(?:true|false)?\s*(?:#.*)?$/.test(ln)
+      || /^\s*-\s+['"]?workflowEngine['"]?\s*(?::\s*(?:true|false)?\s*)?(?:#.*)?$/.test(ln)) {
+      log('migrate removed workflowEngine config');
+      changed++;
+      i++;
+      continue;
+    }
+    if (/^\s*-\s+['"]?(?:workflow|ralph)['"]?\s*(?:#.*)?$/.test(ln)
+      && previousYamlKey(out, yamlIndent(ln)) === 'toolOrder') {
+      log('migrate removed toolOrder item', yamlScalarValue(ln.replace(/^\s*-\s+/, '')));
+      changed++;
+      i++;
+      continue;
+    }
+    if (lineChanged) changed++;
+    out.push(ln);
+    i++;
+  }
+  const pruned = pruneEmptyRemovedKeys(out);
+  return { text: pruned.text, changed: changed + pruned.changed };
+}
+
 function migrateLegacyPresetOverrides(text) {
   const lines = text.split(/\r?\n/);
   const out = [];
@@ -469,7 +670,8 @@ function migrateLegacyPresetOverrides(text) {
     }
     out.push(line);
   }
-  return { text: out.join('\n'), changed };
+  const stripped = stripRemovedLegacyPresetRows(out.join('\n'));
+  return { text: stripped.text, changed: changed + stripped.changed };
 }
 
 function migrateLegacyProfileConfig() {

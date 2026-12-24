@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.2.7（2026-12-24）
+
+应用版本：`versionName: 0.2.7`，`versionCode: 1000008`（可从 `0.2.6 / 1000007` 及更早版本覆盖升级）。
+
+### 变更
+
+- **修复 DSH 0.4.0 下旧 0.3.0 预设导致的新建会话失败与输入框反复闪动**
+  - 根因：从旧版升级的用户 `profiles/web/cordis.patch.yml` 保存了整份旧标准预设，其中仍引用 0.4.0 已移除的 workflow 插件行（如 `model-workflow-ptc` → `@deepseek-ai/dsh-workflow-ptc`、`tool-workflow` → `@deepseek-ai/dsh-tool-workflow`）、`workflowEngine` 隔离/注入与 `toolOrder` 项。0.4.0 挂载预设时将它们判为 `never started`，`agent-preset/invalid` 导致新建会话报错，输入框占位在默认文案与「会话不可用」之间反复切换。
+  - `bootstrap.js` 新增 `stripRemovedLegacyPresetRows()`（由 `migrateLegacyPresetOverrides()` 调用）：按插件包名删除旧 workflow / Ralph 插件行（兼容 `workflow-ptc` / `model-workflow-ptc` 等不同历史 id），清理 `workflowEngine` 配置、`inject`/`isolate` 中的 `workflowEngine`、`toolOrder` 中的 `workflow`/`ralph`，删除变空的 `isolate`/`inject`/`toolOrder` 键，并清理仅覆盖已移除行的顶层条目；行式处理后幂等。
+  - `REMOVED_PLUGINS` 增加 `@deepseek-ai/dsh-workflow-ptc`、`dsh-tool-workflow`、`dsh-client-ui-workflow-run`、`dsh-tool-ralph`、`dsh-experimental-ralph-bundle`、`dsh-workflow-worker-thread`：种子合并时过滤旧 profile `package.json` 的 `bundles` / `dependencies`，`ensurePlugins()` 删除 profile `node_modules` 与插件目录中的旧包。其余用户预设、模型设置与凭据保持不动。
+- **自调试 `/debug` 支持只读内容**
+  - `RpcServer.ets` 的 `GET /debug?cmd=<path>&read=1` 对 ≤2 MiB 的普通文件返回 `content`（仅 127.0.0.1:8787 回环），便于排查 `files/.dsh` 配置与日志；不带 `read=1` 时行为不变。
+
+### 模拟器验证（HarmonyOS 7.0.1，API 26，arm64）
+
+- 复现：用 0.3.0 标准预设生成旧 `cordis.patch.yml`（含 `model-workflow-ptc` / `tool-workflow` 行、`delegation` 组 `isolate: {workflowEngine: true}`、`toolOrder` 含 workflow/ralph），装入 v0.2.6 旧 seed 后新建会话弹出 `新建会话失败: agent-preset/invalid: model-workflow-ptc (@deepseek-ai/dsh-workflow-ptc): never started / tool-workflow (@deepseek-ai/dsh-tool-workflow): never started`，与用户视频一致。
+- 修复：覆盖安装 v0.2.7 后启动日志依次显示 `migrate removed workflowEngine config`、`migrate removed legacy preset row model-workflow-ptc @deepseek-ai/dsh-workflow-ptc lines= 4`、`migrate removed legacy preset row tool-workflow @deepseek-ai/dsh-tool-workflow lines= 2`、`migrate removed empty isolate key`、`legacy profile config migrated fields= 4`；读取迁移后的设备 `cordis.patch.yml` 已无 workflow 残留，repro 中 `toolOrder` 自定义项保留 `read_file`。再次启动不再修改文件。
+- 结果：新建会话成功进入「探索未至之境」，输入框占位「描述你想要构建的内容, / 调用指令, @ 文件或对话」稳定显示，不再出现「会话不可用」或报错 toast；间隔 5 秒截图输入框区域像素差均值 < 0.1/255（仅光标），日志无 `agent-preset` / `never started`。截图：`~/harmony-dev/artifacts/shot-20261224-104119.jpeg`（修复前报错）、`shot-20261224-104353.jpeg`（修复后稳定）。
+- 构建：signed `dsh-ohos-v0.2.7-signed-debug.hap` 283,268,910 字节（sha256 `5010d9ad94e230ccbe0e8bdb547c109a9ddfec459e71bc8fbd16737b22f90115`）；unsigned 281,479,716 字节（sha256 `b37a3862c8d01970bbcb43d5792526770f1a98ab7337e75b93724e4bfbe3958b`）；`hdc install -r` 覆盖安装成功，设置面板显示 `dsh-ohos v0.2.7` / `当前版本 v0.2.7`。
+
+### 说明
+
+- 新增 `update-manifest.json`（v0.2.6 → v0.2.7）：508 块，复用 280,215,552 字节（461 块），网络 3,053,358 字节（约 2.91 MiB，47 个 Range 请求），清单 70,570 字节。
+- payload、用户种子与 opencode 离线包沿用 v0.2.5/v0.2.6；native-libs 内容相同，按 v0.2.7 重打包。Release 仍为 8 个资产。
+
 ## v0.2.6（2026-12-24）
 
 应用版本：`versionName: 0.2.6`，`versionCode: 1000007`（可从 `0.2.5 / 1000006` 及更早版本覆盖升级）。

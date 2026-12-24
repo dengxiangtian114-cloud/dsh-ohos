@@ -34,7 +34,7 @@ Mac ──hdc fport 19087:8787──▶ 同一个 RpcServer（外面也能看）
     设备内 DSH 优先 `read_image(path)`（任何 cwd 都可用，完全访问模式）；仅当会话 cwd 是
     `${filesDir}/tmp` 时 `read_image(rel)` 才解析得到（**不要**假设 cwd 是 `payload/dsh`）。
     截图先落到 `/data/local/tmp` 再经 hdc 拉回，原文件随即删除；shots 目录自动保留最近 50 张。
-  - `/debug?cmd=<path>` → stat 该路径（in-app，仅 App 能访问的沙箱文件也看得到：size/mode/isDir，目录给 count+前 300 项）
+  - `/debug?cmd=<path>` → stat 该路径（in-app，仅 App 能访问的沙箱文件也看得到：size/mode/isDir，目录给 count+前 300 项）；v0.2.7 起 `&read=1` 对 ≤2 MiB 普通文件额外返回 `content`（如经 `hd.sh fport 18999 8787` 后 `curl --noproxy '*' "http://127.0.0.1:18999/debug?cmd=...cordis.patch.yml&read=1"` 读取 600 权限配置）
   - `/log?cmd=<lines>` → 读 `${filesDir}/payload/node.log` 末 N 行（默认 80，最多 4000）
   - `/agentstate` → 后台画中画浮窗的 agent 状态（`agent/PipNote.ets` 状态机）。
     不带参数：只读，返回 `{ok,mode,text,dot,spinning,running,pending,completed,done,enabled}`；
@@ -303,3 +303,12 @@ curl 全部超时；回到前台即恢复。因此 `EntryAbility` 需要申请**
   - 外部 Chrome 经 `http://127.0.0.1:3082` 打开界面，选择工作区 `tmp`、填入临时测试 key 后：`deepseek-flash` 回答“OK”；文件工具测试创建 `emu_probe.txt` 并经 `apply_patch`（UI 显示“编辑 +0 -1”）删除，回复 `DONE`，`/agentstate` completed=2。
   - 测试环境：HarmonyOS 7.0.1 API 26 模拟器（arm64）；此前真机测试见 §10。所有测试凭据仅存在于模拟器临时数据中，发布种子与仓库不含任何 API key。
 - 调试工具：启动时 `hdc fport tcp:3088 tcp:8787`、`hdc fport tcp:3082 tcp:3081`；若要读 WebView console，可临时在 `Shell.ets` 的 `aboutToAppear` 调 `webview.WebviewController.setWebDebuggingAccess(true)`（交付构建已移除），再转发 `localabstract:webview_devtools_remote_<pid>`。
+
+
+## 12. DSH 0.4.0 旧 workflow/Ralph 预设迁移（v0.2.7）
+
+- 症状：升级到内置 DSH 0.4.0 的应用后，从旧 0.3.0 版本保留下来的完整预设覆写（`files/.dsh/profiles/web/cordis.patch.yml` 里的 `preset-standard` 等）仍含 `model-workflow-ptc` / `workflow-ptc`（`@deepseek-ai/dsh-workflow-ptc`）、`tool-workflow`（`@deepseek-ai/dsh-tool-workflow`）插件行与 `workflowEngine` 隔离。新建会话失败：`新建会话失败: agent-preset/invalid: model-workflow-ptc (...): never started / tool-workflow (...): never started`；预设挂载失败还会让输入框占位在默认提示与「会话不可用」之间反复切换（看起来像闪动）。
+- 修复：`entry/src/main/resources/resfile/node/bootstrap.js` 的 `migrateLegacyProfileConfig()` 每次启动扫描 `cordis.patch.yml`；`migrateLegacyPresetOverrides()` 调用 `stripRemovedLegacyPresetRows()` 按包名删除 workflow/Ralph 旧插件行（兼容旧 id）、去掉 `workflowEngine` 配置/`inject`/`isolate` 项与 `toolOrder` 中的 `workflow`/`ralph`、删除空键；`REMOVED_PLUGINS` 同时从 profile `package.json` 的 bundles/deps 与 `node_modules` 清理 6 个已移除包。幂等。
+- 日志：`migrate removed workflowEngine config`、`migrate removed legacy preset row <id> <name> lines= N`、`migrate removed empty isolate key`、`legacy profile config migrated fields= N`；再次启动不再出现迁移日志。
+- 设备侧检查：`GET /debug?cmd=/data/storage/el2/base/haps/entry/files/.dsh/profiles/web/cordis.patch.yml&read=1`（或 `filesDir` 对应路径）；预期无 `workflow`/`workflowEngine` 残留。端口转发：`hd.sh fport 18999 8787`，设备 `curl` 请求带 `--noproxy '*'`。
+- 模拟器回归（v0.2.7，API 26）：用旧 0.3.0 预设生成坏数据可在 v0.2.6 复现上述错误；覆盖安装 v0.2.7 后迁移日志出现 4 项变更，新建会话成功，5 秒间隔截图输入框区域差异仅光标（均值 <0.1/255），日志无 `never started`/`agent-preset`。截图见 `~/harmony-dev/artifacts/shot-20261224-104119.jpeg`（修复前）与 `shot-20261224-104353.jpeg`（修复后）。
