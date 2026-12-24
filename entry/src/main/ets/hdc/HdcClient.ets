@@ -680,7 +680,10 @@ export class HdcClient {
           n = maxChunk;
         }
         const buf: ArrayBuffer = new ArrayBuffer(n);
-        const got: number = fs.readSync(fd, buf, { offset: 0, length: n });
+        // 注意：readSync 带 options.offset 时在真机上按绝对位置/不推进 filePointer，
+        // 每轮 offset:0 会重复读到文件头（native 上传得到全为 chunk0 的文件）。
+        // 这里不传 options，沿 filePointer 顺序读取（与 sha256FileHex/readExact 一致）。
+        const got: number = fs.readSync(fd, buf);
         if (got !== n) {
           closeCh();
           return finish(false, 'local read short ' + got + '/' + n);

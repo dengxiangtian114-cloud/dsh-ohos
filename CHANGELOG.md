@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.2.9（2026-12-24）
+
+应用版本：`versionName: 0.2.9`，`versionCode: 1000010`（可从 `0.2.8 / 1000009` 及更早版本覆盖升级；旧版 v0.2.6/v0.2.7 因缺少远端校验，v0.2.8 会因上传损坏回退到约 85 KB/s 的 base64 通道，建议均首次用电脑 hdc 安装本版）。
+
+### 变更
+
+- **修复真机应用内更新写入损坏（`code:9568320 error: no signature file` 的根因）**
+  - `HdcClient.pushFile()` 原先调用 `fs.readSync(fd, buf, { offset: 0, length: n })` 读取本地 HAP；真机上 `offset: 0` 每次从文件头重新读取，283,277,437 B 的上传变成 256 KiB 首块重复 1081 次（远端大小正确，SHA-256 变成 `0dbf462e1b444ef235a183a1af86237d1bee19dd5b7fc6c1751dbf88c0c1fe0f`）。v0.2.8 的远端 `sha256sum` 核对会发现不符并回退 base64（真机约 85 KB/s，需 50 多分钟）；v0.2.6/v0.2.7 无远端校验，损坏的 HAP 直接交给 `bm install`，才会报 `no signature file`。
+  - 修复为顺序读取 `fs.readSync(fd, buf)`（不传绝对偏移，与其他哈希/文件读取一致）。真机 hdc 原生上传 283 MB 恢复为约 2.2 秒，远端 SHA-256 与本地一致；v0.2.8 的串行发帧、失败关闭通道、12 KiB base64 哨兵回退与 `bm install` 前的远端摘要核验全部保留。
+
+### 真机验证（MatePad Mini MLR-AL00，OpenHarmony 7.0.0.130，API 26）
+
+- v0.2.8（1000009）覆盖安装到原 v0.2.6 设备成功：旧会话「手机照片识别答题」、凭据与 14 个用户 bundle 保留，0.4.0 启动正常；3 个暂不兼容的用户插件（dshmarket 1.88.8、dsh-research-preset 1.4.0、dsh-opencode-go 0.7.4）按既有逻辑跳过。
+- 从修复后的 v0.2.9 在设备内连接自定义源（update fixture mock v0.2.10/1000011）：开始写入后约 2 秒显示 42.3 MB / 270.2 MB（15%，123.0 MB/s），约 6 秒后 `bm install` 完成、应用自动退出，重启为 mock v0.2.10 后旧会话恢复；未再回退 base64。测完用 `hdc install -d -r` 装回正式 v0.2.9/1000010，数据保留。
+
+### 说明
+
+- signed `dsh-ohos-v0.2.9-signed-debug.hap` 283,277,498 字节（sha256 `155119c40290eadf36d747cc2ca2ed3945b1175a52d53769466579ef0254028d`）；unsigned 281,487,511 字节（sha256 `57838d7584d447183336886ae65efe52dce670da13ec80c055658789e8546a7c`）。
+- 新增 `update-manifest.json`（v0.2.8 → v0.2.9）：510 块（463 块复用），复用 280,199,168 字节，网络 3,078,330 字节（约 2.94 MiB，47 个 Range 请求），清单 70,850 字节（sha256 `b5748285211ffd2300b56e33da7819ab5421443bfa2ad1400486e0f75afeb045`）。
+- payload、用户种子、opencode 离线包沿用 v0.2.8；native-libs 内容相同，按 v0.2.9 重打包。Release 为 8 个资产（含 SHA256SUMS 700 字节，sha256 `c35d54343f087c62d06e02d60fc58049b786002e3e4b2cf35784ddb11b52970e`）。
+
 ## v0.2.8（2026-12-24）
 
 应用版本：`versionName: 0.2.8`，`versionCode: 1000009`（可从 `0.2.7 / 1000008` 及更早版本覆盖升级）。
