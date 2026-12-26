@@ -20,25 +20,38 @@ const ENTRY = path.join(ROOT, 'lib', 'bin.js');
 
 function log(...a) { console.log('[dsh-ohos]', ...a); }
 
+// 启动阶段进度：主线程写到 HOME，App 侧在白屏期间轮询显示；写失败不影响核心启动。
+const PROGRESS_FILE = path.join(HOME, '.core-progress.json');
+function progress(step, detail) {
+  try {
+    fs.writeFileSync(PROGRESS_FILE, JSON.stringify({ step: step, detail: detail || '', ts: Date.now() }));
+  } catch (e) {}
+  log('progress', step, detail || '');
+}
+
 // ---------------------------------------------------------------- worker 侧
 
 async function runCore() {
+  progress('加载 DSH 核心模块', '加载 lib/bin.js，准备启动 Web 服务');
   log('core worker thread', threadId, 'up', process.version, 'cwd=', process.cwd());
   process.argv = [process.execPath, ENTRY, '--profile', 'web', '--port', PORT, '--host', '127.0.0.1', '--no-open'];
   log('starting', process.argv.slice(1).join(' '));
   const mod = await import(pathToFileURL(ENTRY).href);
   log('module loaded, runCli=', typeof mod.runCli);
   if (typeof mod.runCli === 'function') {
+    progress('初始化 DSH 插件与服务', '等待 DSH 插件树与服务就绪');
     await mod.runCli();
     log('runCli settled');
+    progress('DSH 核心已就绪', '正在加载工作台界面');
   } else {
     log('runCli missing');
+    progress('DSH 核心启动失败', '核心入口不可用');
   }
 }
 
 // ---------------------------------------------------------------- 监督者侧
 
-function extractTar(buf, dest) {
+function extractTar(buf, dest, onCount) {
   let off = 0;
   let longName = null;
   let paxPath = null;
@@ -86,7 +99,12 @@ function extractTar(buf, dest) {
     // 保留 tar 里的权限位（.node/.so 必须带 +x，否则 OHOS 的 dlopen 直接失败）
     try { fs.chmodSync(target, fileMode | 0o600); } catch (e) {}
     count++;
-    if (count % 2000 === 0) log('extracted', count);
+    if (count % 2000 === 0) {
+      log('extracted', count);
+      if (typeof onCount === 'function') {
+        try { onCount(count); } catch (e) {}
+      }
+    }
   }
   return count;
 }
@@ -311,7 +329,11 @@ function ensurePayload() {
   try { mark = 'v2-' + String(fs.statSync(ARCHIVE).size); } catch (e) { log('archive missing', ARCHIVE); return; }
   let prev = '';
   try { prev = fs.readFileSync(STAMP, 'utf8').trim().split(/\s+/)[0]; } catch (e) {}
-  if (fs.existsSync(ENTRY) && prev === mark) return;
+  if (fs.existsSync(ENTRY) && prev === mark) {
+    progress('解包内置 DSH 负载', '负载已是最新，跳过解包');
+    return;
+  }
+  progress('解包内置 DSH 负载', '首次启动或版本更新后需要解包');
   log('extracting payload from', ARCHIVE, 'mark=', mark, 'prev=', prev);
   const t0 = Date.now();
   const gz = fs.readFileSync(ARCHIVE);
@@ -319,8 +341,11 @@ function ensurePayload() {
   const raw = zlib.gunzipSync(gz, { finishFlush: zlib.constants.Z_SYNC_FLUSH });
   log('tar bytes', raw.length);
   fs.mkdirSync(ROOT, { recursive: true });
-  const n = extractTar(raw, ROOT);
+  const n = extractTar(raw, ROOT, (count) => {
+    progress('解包内置 DSH 负载', '正在写入内置负载（已写入 ' + count + ' 个文件）');
+  });
   fs.writeFileSync(STAMP, `${mark} ${Date.now()} ${n}\n`);
+  progress('解包内置 DSH 负载', '内置 DSH 负载解包完成');
   log('extracted files', n, 'in', Date.now() - t0, 'ms');
 }
 
@@ -365,7 +390,11 @@ function ensureUserFiles() {
   try { prev = fs.readFileSync(USER_STAMP, 'utf8').trim(); } catch (e) {}
   // credentials-local 要求 .credentials.yaml 仅属主可读写；无论种子是否更新都校正一次
   try { fs.chmodSync(path.join(USER_DIR, '.credentials.yaml'), 0o600); } catch (e) {}
-  if (prev === mark) return false;
+  if (prev === mark) {
+    progress('同步用户配置与内置插件', '用户配置已是最新，跳过同步');
+    return false;
+  }
+  progress('同步用户配置与内置插件', '正在写入种子文件');
   log('syncing user files from', USER_TAR, 'mark=', mark, 'prev=', prev);
   const credFile = path.join(USER_DIR, '.credentials.yaml');
   const profileDir = path.join(USER_DIR, 'profiles', 'web');
@@ -379,7 +408,9 @@ function ensureUserFiles() {
   const oldCordisPatch = hadCordisPatch ? fs.readFileSync(cordisPatchFile, 'utf8') : null;
   const raw = zlib.gunzipSync(compressed, { finishFlush: zlib.constants.Z_SYNC_FLUSH });
   fs.mkdirSync(USER_DIR, { recursive: true });
-  const n = extractTar(raw, USER_DIR);
+  const n = extractTar(raw, USER_DIR, (count) => {
+    progress('同步用户配置与内置插件', '正在写入用户文件（已写入 ' + count + ' 个文件）');
+  });
   if (hadCred) {
     // 保留 DSH 在 App 内配置的 API key 等凭据；首次安装才用种子的空文件。
     fs.writeFileSync(credFile, oldCred);
@@ -790,6 +821,7 @@ function ensurePlugins() {
 }
 
 function main() {
+  progress('启动内置 DSH 核心', '正在检查内置负载与配置');
   log('bootstrap start', process.version, 'HOME=', HOME, 'ROOT=', ROOT);
   try {
     ensurePayload();
@@ -798,6 +830,7 @@ function main() {
     throw e;
   }
 
+  progress('应用鸿蒙平台补丁', '注入鸿蒙平台适配补丁');
   try {
     patchPayloadForOhos();
     patchCuaPlatform();
@@ -812,6 +845,7 @@ function main() {
 
   // 自检：确认 OHOS 上能 dlopen sharp 原生模块并完成一次最小编码。
   // 应用沙箱的 dlopen 只能加载包内 libs 目录，故原生库放在 HAP libs/arm64-v8a（设备侧 <bundle>/libs/arm64）。
+  progress('检查图像模块', '检查 libsharp_ohos.so 与编码能力');
   try {
     const libDirs = [];
     try {
@@ -863,12 +897,14 @@ function main() {
     log('user sync failed', e && e.message);
   }
 
+  progress('迁移旧版插件配置', '保留用户凭据并清理旧配置');
   try {
     migrateLegacyProfileConfig();
   } catch (e) {
     log('legacy profile config migration failed', e && e.message);
   }
 
+  progress('同步内置插件与配置', '同步 3 个随包插件');
   try {
     ensurePlugins();
   } catch (e) {
@@ -891,6 +927,7 @@ function main() {
   function startCore() {
     if (worker) return false;
     shuttingDown = false;
+    progress('启动 DSH 核心进程', '创建 Node Worker');
     worker = new Worker(__filename, { stdout: true, stderr: true, env: process.env });
     worker.stdout.pipe(process.stdout);
     worker.stderr.pipe(process.stderr);
@@ -902,6 +939,7 @@ function main() {
       if (!wanted && !shuttingDown) {
         restarts++;
         log('unexpected core exit -> restart #' + restarts + ' in 2s');
+        progress('DSH 核心异常退出', '2 秒后自动重启 DSH 核心');
         setTimeout(() => { if (!worker && !shuttingDown) startCore(); }, 2000);
       }
     });
@@ -943,11 +981,13 @@ function main() {
       return;
     }
     if (url.indexOf('/__core/start') === 0) {
+      progress('重新启动 DSH 核心', '通过控制接口重启 Node Worker');
       const ok = startCore();
       send({ running: !!worker, started: ok });
       return;
     }
     if (url.indexOf('/__core/stop') === 0) {
+      progress('DSH 核心已关闭', '');
       stopCore().then((ok) => send({ running: false, stopped: ok }));
       return;
     }

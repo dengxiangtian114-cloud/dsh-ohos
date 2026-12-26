@@ -22,7 +22,7 @@
 import { fileIo as fs } from '@kit.CoreFileKit';
 
 export interface PipView {
-  /** 当前文字档位：pending | done | running | idle */
+  /** 当前文字档位：core-stopped | core-starting | core-started | pending | done | running | idle */
   mode: string;
   text: string;
   /** 末尾小点颜色：yellow | green | gray */
@@ -34,14 +34,20 @@ export interface PipView {
 
 export type PipListener = (v: PipView) => void;
 
-export type PipMode = 'pending' | 'done' | 'running' | 'idle';
+export type PipMode = 'core-stopped' | 'core-starting' | 'core-started' | 'pending' | 'done' | 'running' | 'idle';
 export type PipDot = 'yellow' | 'green' | 'gray';
+export type CoreState = 'starting' | 'running' | 'stopped';
 
+export const PIP_TEXT_CORE_STOPPED: string = 'DSH核心已经关闭';
+export const PIP_TEXT_CORE_STARTING: string = 'DSH核心正在启动';
+export const PIP_TEXT_CORE_STARTED: string = 'DSH核心已经启动';
 export const PIP_TEXT_PENDING: string = 'DSH任务等待审批';
 export const PIP_TEXT_DONE: string = 'DSH新完成了任务';
 export const PIP_TEXT_RUNNING: string = 'DSH正在后台运行';
 export const PIP_TEXT_IDLE: string = 'DSH处于空闲状态';
 
+let gCoreState: CoreState = 'stopped';
+let gCoreUnseen: boolean = false;
 let gRunning: boolean = false;
 let gPending: boolean = false;
 let gCompleted: number = 0;
@@ -73,6 +79,15 @@ export function getPipCompleted(): number {
 }
 
 export function getPipMode(): PipMode {
+  if (gCoreState === 'stopped') {
+    return 'core-stopped';
+  }
+  if (gCoreState === 'starting') {
+    return 'core-starting';
+  }
+  if (gCoreState === 'running' && gCoreUnseen) {
+    return 'core-started';
+  }
   if (gPending) {
     return 'pending';
   }
@@ -88,24 +103,32 @@ export function getPipMode(): PipMode {
 export function getPipView(): PipView {
   const mode: PipMode = getPipMode();
   let text: string = PIP_TEXT_IDLE;
-  if (mode === 'pending') {
+  let dot: PipDot = 'gray';
+  let spinning: boolean = gRunning;
+  if (mode === 'core-stopped') {
+    text = PIP_TEXT_CORE_STOPPED;
+    spinning = false;
+  } else if (mode === 'core-starting') {
+    text = PIP_TEXT_CORE_STARTING;
+    spinning = true;
+  } else if (mode === 'core-started') {
+    text = PIP_TEXT_CORE_STARTED;
+    dot = 'green';
+    spinning = false;
+  } else if (mode === 'pending') {
     text = PIP_TEXT_PENDING;
+    dot = 'yellow';
   } else if (mode === 'done') {
     text = PIP_TEXT_DONE;
+    dot = 'green';
   } else if (mode === 'running') {
     text = PIP_TEXT_RUNNING;
-  }
-  let dot: PipDot = 'gray';
-  if (gPending) {
-    dot = 'yellow';
-  } else if (gCompleted > gDoneBase) {
-    dot = 'green';
   }
   const v: PipView = {
     mode: mode,
     text: text,
     dot: dot,
-    spinning: gRunning,
+    spinning: spinning,
     enabled: gEnabled
   };
   return v;
@@ -148,11 +171,25 @@ export function setAgentState(running: boolean | null, pending: boolean | null, 
   return getPipView();
 }
 
-/** 前后台切换：回前台表示用户查看过结果，清掉“新完成” */
+/** DSH 核心生命周期（Shell 调用）：启动中/运行中/已关闭 */
+export function setCoreState(state: CoreState): void {
+  gCoreState = state;
+  if (state === 'running') {
+    gCoreUnseen = !gForeground;
+  } else {
+    gCoreUnseen = false;
+  }
+  fire();
+}
+
+/** 前后台切换：回前台表示用户查看过结果，清掉“新完成”与“核心已启动”未读 */
 export function setPipForeground(fg: boolean): void {
   gForeground = fg;
   if (fg) {
     gDoneBase = gCompleted;
+    if (gCoreState === 'running') {
+      gCoreUnseen = false;
+    }
   }
   fire();
 }

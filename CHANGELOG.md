@@ -1,5 +1,39 @@
 # Changelog
 
+## v0.2.10（2026-12-27）
+
+应用版本：`versionName: 0.2.10`，`versionCode: 1000012`（可从 `0.2.9 / 1000010` 及更早版本覆盖升级；v0.2.8/v0.2.9 在上传时仍会因 `readSync` 偏移损坏回退到约 85 KB/s base64，建议旧设备先用电脑 `hdc install -r` 安装本版）。
+
+### 变更
+
+- **升级内置 DSH 至 `@deepseek-ai/dsh@0.4.0-rc.1`**
+  - 2026-12-27 核对 npm `@deepseek-ai/dsh`：`latest=0.3.0-rc.5`、`next=0.4.0-rc.1`（`distTags.next`，0.4 系列最新）；采用 `0.4.0-rc.1`。该版本与 `0.4.0-alpha.1` 一样声明 `node ^24.22.3 || >=26.13.1`，设备 libnode 26.13.0 保持现状并在模拟器实测通过；`sharp` 升级至 0.35.5，沿用 OHOS `openharmony-arm64` dlopen 补丁及 `node-addon-require-builtin` JS fallback。
+  - 新 payload 为 43,283 个文件、110,753,200 字节：从 npm 包总 769 MB/668 包中裁剪 darwin 二进制、`sharp-wasm32`、`sherpa-onnx-darwin-arm64`、`libreoffice-kit-darwin-arm64` 与自包含 `@deepseek-ai/dsh` 包层；新增 `dsh-client-commands`、`dsh-client-input-trigger`、`dsh-session-search` 等包。保留 `dsh-web-app` 预设、`dsh-cua`、插件市场与 bridge。
+  - 用户种子 `profiles/web/compatibility.json` 增加 `0.4.0-rc.1`，`cordis.patch.yml` 版本声明同步；payload 更新后 `ensureUserFiles()` 按原 v2 种子哈希同步并保留 `.credentials.yaml`、用户配置与会话；旧 0.3.0 / 0.4.0-alpha.1 预设迁移逻辑继续生效。
+
+- **DSH 核心启动白屏进度**
+  - `resfile/node/bootstrap.js` 增加 `progress(step, detail)`，启动各阶段写入 `filesDir/.core-progress.json`（步骤 + 当前动作 + 时间戳）；覆盖读取/校验本地数据、解包 DSH 负载（含文件计数）、平台补丁与依赖探测、同步用户种子、复制随包插件、启动 Node Worker、加载 DSH 模块、等待服务就绪、已就绪、已停止/失败。
+  - `Shell.ets` 在 dsh-ohos 页（`pane === 0`）核心启动完成前显示白底加载页，标题「DSH 核心正在启动」、步骤、当前动作与耗时，每 250ms 读取进度并在阶段变化时刷新；加载结束隐藏。切到 Agents/Terminal 不显示遮罩，AA WebView 在核心启动期间可立即使用；关闭核心仍显示「核心已关闭」。
+
+- **画中画核心三态与状态卡优化**
+  - `PipNote.ets` 加入核心状态 `core: 'starting' | 'running' | 'stopped'` 与「是否已在前台看过」标记：后台启动期间显示「DSH核心正在启动」（灰点 + 旋转）；核心就绪且此前未回到前台时显示「DSH核心已经启动」（绿点、静止）；核心被关闭显示「DSH核心已经关闭」（灰点、静止）；优先级：已关闭 > 正在启动 > 已启动 > 任务等待审批 > 新完成任务 > 运行中 > 空闲。回前台 `setPipForeground(true)` 清除「已启动」未读标记，下次回后台不再重复显示该态。
+  - `PipCard.ets` 的 `fitText()` 按可用宽度动态缩小字号（228px → 最小 96px），修复「DSH处于空闲状态」等长文案被截断为 `DSH处于空闲…` 的问题；`Shell.ets` 在核心启动/就绪/关闭与后台切换时同步 `setCoreState()`。
+
+### 模拟器验证（HarmonyOS 7.0.1，API 26，arm64）
+
+- `Emulator -start "MatePad Pro 13" -bootMode coldboot` 连接后覆盖安装：旧数据（DSH 0.4.0-alpha.1、已升级 dshmarket 1.88.11、dsh-opencode-go 0.7.4 plugindeps）保留；`dsh.sh` 日志显示新 payload 解包 43,283 个文件（7,056 ms），`@deepseek-ai/dsh@0.4.0-rc.1` 的插件树加载成功，DSH Web UI 正常打开（预览版说明→开始使用），插件页「我的 / 发现」正常。
+- `bm clean -n com.xiang.matepadshell -d` 清数据并重装：授予运行时权限后全新首次启动解包 43,283 个文件（7,423 ms）、进度页显示「读取并校验本地数据 / 解包内置 DSH 负载 43,283 个文件 / 初始化 DSH 插件与服务 / 启动 DSH 核心进程 / 加载 DSH 模块与服务 / DSH 已达成就绪」，约 1.6 秒后 WebView 加载会话。
+- 启动白屏：后台启动时 hilog `pipCard` 显示「DSH核心正在启动」→「DSH核心已经启动」；截图 `shot-20261227-015700.jpeg` / `015704.jpeg` 文案完整无截断；回前台再退后台显示「DSH处于空闲状态」，长文案完整。
+- 核心关闭：点侧栏核心开关后显示白底「核心已关闭」（`shot-20261227-015807.jpeg`），退后台花中画显示「DSH核心已经关闭」（`shot-20261227-015810.jpeg`）；重开核心后全局状态恢复并重新显示启动进度。
+- 切到 Agents Anywhere（pane=1）不显示核心启动白屏，WebView 独立加载；初始 vs 测试截图保存在 `~/harmony-dev/artifacts/shot-20261227-*.jpeg`。
+
+### 说明
+
+- signed `dsh-ohos-v0.2.10-signed-debug.hap` 283,724,339 字节（sha256 `00fff89fcc12980ddd3a49cf4c441f637ff9f770bb3ed7581961cffafb02fe92`）；unsigned 281,942,442 字节（sha256 `c1c8ff9c0eb3c6284bd8055f33eb98147a4d64cad21a215124a22816c793111f`）。
+- `update-manifest.json`（v0.2.9 → v0.2.10）：53,330 字节，386 块（342 块复用），复用 165,170,798 字节，网络 118,553,541 字节（约 113.06 MiB，44 个 Range 请求）；payload 整体更新导致复用率低于仅改代码的版本。
+- 新 payload 资产 `dsh-payload-0.4.0-rc.1-ohos-arm64.tar.gz` 110,753,200 字节（sha256 `9fff8a34e35b0f0ce1b22196be9fe68b5811679c536c128db5d5d043c9fe9fab`）；新种子 `dsh-user-seed-v0.2.10.tar.gz` 4,659,776 字节（sha256 `0ef46db45a8db4c4928f722897853297149daf0f94c6745629039fad8b2d86cc`）；native-libs 重新打包 19,357,398 字节（sha256 `f956cb178b1d90716ec30cdd619ab4dbd5584533a8e62b0d3e61bfccf9fe5601`）；opencode 包沿用 0.7.4。
+- Release 为 8 个资产（含 SHA256SUMS 701 字节，sha256 `af27429f5f518a771aa61674fbc9da3172c138b2a38ff46133bdb4da5a38f62b`）。
+
 ## v0.2.9（2026-12-24）
 
 应用版本：`versionName: 0.2.9`，`versionCode: 1000010`（可从 `0.2.8 / 1000009` 及更早版本覆盖升级；旧版 v0.2.6/v0.2.7 因缺少远端校验，v0.2.8 会因上传损坏回退到约 85 KB/s 的 base64 通道，建议均首次用电脑 hdc 安装本版）。

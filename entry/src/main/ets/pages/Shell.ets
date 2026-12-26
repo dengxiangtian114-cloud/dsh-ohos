@@ -11,8 +11,9 @@ import { common } from '@kit.AbilityKit';
 import { webview } from '@kit.ArkWeb';
 import { http } from '@kit.NetworkKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { fileIo as fs } from '@kit.CoreFileKit';
 import { AA_URL, AA_BOOT_JS } from '../common/AaScripts';
-import { setPipEnabled } from '../agent/PipNote';
+import { setPipEnabled, setCoreState } from '../agent/PipNote';
 import { LaunchDefaults, loadLaunchDefaults, savePipLaunchDefault, saveCoreLaunchDefault } from '../agent/LaunchDefaults';
 import { Terminal } from './Terminal';
 import { MarkdownReader } from './MarkdownReader';
@@ -23,6 +24,12 @@ const PORT: string = '3081';
 const LOCAL_BASE: string = `http://127.0.0.1:${PORT}`;
 const CTL_BASE: string = 'http://127.0.0.1:3999';
 const REPO_URL: string = 'https://github.com/dengxiangtian114-cloud/dsh-ohos';
+
+interface CoreProgress {
+  step: string;
+  detail: string;
+  ts: number;
+}
 
 function formatBytes(n: number): string {
   const v: number = n > 0 ? n : 0;
@@ -53,6 +60,9 @@ struct Shell {
   @State pipDefaultOn: boolean = true;  // 每次打开 App 时的浮窗默认（设置面板配置）
   @State coreDefaultOn: boolean = true; // 每次打开 App 时的核心默认（设置面板配置）
   @State pageState: string = 'booting';
+  @State corePhase: string = 'stopped'; // starting | running | stopped（用于启动白屏与浮窗状态）
+  @State startStep: string = '启动内置 DSH 核心';
+  @State startDetail: string = '正在加载内置 Node 运行时';
   @State dshUrl: string = 'about:blank';
   @State dbg: string = '';
   @State settingsOpen: boolean = false;
@@ -81,6 +91,7 @@ struct Shell {
   private rt: NodeRuntime = NodeRuntime.getInstance();
   private timer: number = -1;
   private probeTimer: number = -1;
+  private progressTimer: number = -1;
   private started: boolean = false;
   private loaded: boolean = false;
   private retries: number = 0;
@@ -99,14 +110,19 @@ struct Shell {
     this.pipOn = launch.pip;
     setPipEnabled(launch.pip);
     this.coreOn = launch.core;
+    this.pageState = this.coreOn ? 'booting' : 'stopped';
     if (this.coreOn) {
       this.bootCore();
     } else {
-      this.pageState = 'stopped';
+      this.corePhase = 'stopped';
+      this.startStep = 'DSH 核心已关闭';
+      this.startDetail = '';
+      setCoreState('stopped');
     }
     this.currentVersion = UpdateManager.currentVersion();
     this.timer = setInterval(() => this.poll(), 1200);
     this.probeTimer = setInterval(() => this.probe(), 8000);
+    this.progressTimer = setInterval(() => this.refreshProgress(), 250);
   }
 
   aboutToDisappear(): void {
@@ -117,6 +133,10 @@ struct Shell {
     if (this.probeTimer > 0) {
       clearInterval(this.probeTimer);
       this.probeTimer = -1;
+    }
+    if (this.progressTimer > 0) {
+      clearInterval(this.progressTimer);
+      this.progressTimer = -1;
     }
   }
 
@@ -131,9 +151,17 @@ struct Shell {
     const rt = this.rt;
     if (rt.isRunning()) {
       this.pageState = 'running';
+      this.corePhase = 'running';
+      this.startStep = 'DSH 核心已在运行';
+      this.startDetail = '正在加载工作台界面';
+      setCoreState('running');
       return;
     }
     try {
+      this.corePhase = 'starting';
+      this.startStep = '启动内置 DSH 核心';
+      this.startDetail = '正在加载内置 Node 运行时';
+      setCoreState('starting');
       const r: NodeStartResult = rt.start(ctx, {
         scriptPath: `${ctx.resourceDir}/node/bootstrap.js`,
         payloadRoot: `${ctx.filesDir}/payload`,
@@ -145,11 +173,53 @@ struct Shell {
       });
       this.pageState = r.ok ? 'starting' : `failed:${r.code}`;
       this.t0 = Date.now();
+      if (!r.ok) {
+        this.corePhase = 'stopped';
+        this.startStep = 'DSH 核心启动失败';
+        this.startDetail = `Node 启动失败（code ${r.code}）`;
+        setCoreState('stopped');
+      }
       hilog.info(0x0000, TAG, 'core start ok=%{public}s code=%{public}d', `${r.ok}`, r.code);
     } catch (e) {
       this.pageState = 'start-threw';
+      this.corePhase = 'stopped';
+      this.startStep = 'DSH 核心启动失败';
+      this.startDetail = `${e}`;
+      setCoreState('stopped');
       hilog.error(0x0000, TAG, 'core start threw %{public}s', `${e}`);
     }
+  }
+
+  /** 读取 bootstrap 写出的启动阶段（白屏和后台浮窗都以此为准） */
+  private refreshProgress(): void {
+    if (!this.coreOn || this.pageState === 'ready') {
+      return;
+    }
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext;
+      const text = fs.readTextSync(`${ctx.filesDir}/.core-progress.json`);
+      const p = JSON.parse(text) as CoreProgress;
+      if (p.ts >= this.t0 - 2000 && (p.step.length > 0 || p.detail.length > 0)) {
+        if (p.step !== this.startStep) {
+          this.startStep = p.step;
+        }
+        if (p.detail !== this.startDetail) {
+          this.startDetail = p.detail;
+        }
+      }
+    } catch (e) {
+      // 进度文件尚未写出或解析失败时沿用当前文案
+    }
+  }
+
+  private startTitle(): string {
+    if (this.pageState.indexOf('failed:') === 0 || this.pageState === 'start-threw') {
+      return 'DSH 核心启动失败';
+    }
+    if (this.corePhase === 'running') {
+      return this.pageState === 'retry' ? 'DSH 界面加载重试中' : '正在加载 DSH 界面';
+    }
+    return 'DSH核心正在启动';
   }
 
   /** 轮询 node 日志，抓到 `dsh web: http://…` 就加载；失败按退避重试 */
@@ -174,6 +244,10 @@ struct Shell {
           if (!same || now - this.tryAt > 3000) {
             this.tryUrl = url;
             this.tryAt = now;
+            this.corePhase = 'running';
+            this.startStep = 'DSH 核心已就绪';
+            this.startDetail = '正在加载工作台界面';
+            setCoreState('running');
             this.tryLoad(url);
           }
         }
@@ -194,6 +268,9 @@ struct Shell {
       this.loaded = true;
       this.retries = 0;
       this.pageState = 'loading';
+      this.corePhase = 'running';
+      this.startStep = 'DSH 核心已就绪';
+      this.startDetail = '正在加载工作台界面';
     } catch (e) {
       this.scheduleRetry(url);
     }
@@ -241,6 +318,10 @@ struct Shell {
       this.coreAlive = false;
       this.loaded = false;
       this.pageState = 'stopped';
+      this.corePhase = 'stopped';
+      this.startStep = 'DSH 核心已关闭';
+      this.startDetail = '';
+      setCoreState('stopped');
       if (this.rt.isRunning()) {
         this.coreCtl('stop');
       }
@@ -251,6 +332,10 @@ struct Shell {
       this.coreOn = true;
       this.loaded = false;
       this.pageState = 'starting';
+      this.corePhase = 'starting';
+      this.startStep = '启动内置 DSH 核心';
+      this.startDetail = this.rt.isRunning() ? '正在重新启动 DSH 核心进程' : '正在加载内置 Node 运行时';
+      setCoreState('starting');
       this.t0 = Date.now();
       this.tryUrl = '';
       if (this.rt.isRunning()) {
@@ -1087,10 +1172,15 @@ struct Shell {
               return false;
             })
             .onPageEnd(() => {
-              this.pageState = 'ready';
-              this.coreAlive = true;
               try {
-                hilog.info(0x0000, TAG, 'end %{public}s', this.dshCtl.getUrl().slice(0, 80));
+                const cur = this.dshCtl.getUrl();
+                if (this.coreOn && this.loaded && this.dshUrl !== 'about:blank' && cur !== 'about:blank'
+                  && cur !== '') {
+                  this.pageState = 'ready';
+                  this.coreAlive = true;
+                  this.corePhase = 'running';
+                }
+                hilog.info(0x0000, TAG, 'end %{public}s', cur.slice(0, 80));
               } catch (err) {}
             })
             .onErrorReceive((e) => {
@@ -1137,6 +1227,29 @@ struct Shell {
             .justifyContent(FlexAlign.Center)
             .backgroundColor('#FAFAFB')
             .zIndex(4)
+          }
+
+          if (this.coreOn && this.pane === 0 && this.pageState !== 'ready') {
+            Column({ space: 14 }) {
+              Text(this.startTitle())
+                .fontSize(22)
+                .fontWeight(FontWeight.Medium)
+                .fontColor('#1F1F24')
+              Text(this.startStep)
+                .fontSize(15)
+                .fontColor('#4E4E55')
+              Text(this.startDetail)
+                .fontSize(13)
+                .fontColor('#8E8E93')
+                .maxLines(3)
+                .textAlign(TextAlign.Center)
+                .padding({ left: 48, right: 48 })
+            }
+            .width('100%')
+            .height('100%')
+            .justifyContent(FlexAlign.Center)
+            .backgroundColor(Color.White)
+            .zIndex(5)
           }
 
           if (this.settingsOpen) {

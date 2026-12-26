@@ -44,9 +44,21 @@ const TEXT_FONT: string = '228px sans-serif';
 export class PipCard {
   private lastLog: string = '';
 
-  /** 超宽文字截断加省略号（不横向压扁字形） */
+  /** 超宽文字先等比缩小字号保持全文，仍放不下才截断加省略号 */
   private fitText(c: OffscreenCanvasRenderingContext2D, text: string): string {
     try {
+      c.font = TEXT_FONT;
+      const full: number = c.measureText(text).width;
+      if (full <= TEXT_MAX_W) {
+        return text;
+      }
+      // 任务/核心状态最长约 3 个拉丁字母 + 6 个汉字；缩小字号让完整状态可见。
+      let size: number = Math.max(96, Math.floor(228 * TEXT_MAX_W / full * 0.97));
+      c.font = `${size}px sans-serif`;
+      while (size > 96 && c.measureText(text).width > TEXT_MAX_W) {
+        size -= 2;
+        c.font = `${size}px sans-serif`;
+      }
       if (c.measureText(text).width <= TEXT_MAX_W) {
         return text;
       }
