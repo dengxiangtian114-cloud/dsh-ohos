@@ -3,7 +3,7 @@
 > 本文档面向接手开发者：**现状、架构、构建签名、发布流程、升级兼容、设备实测方法、已知限制与待办**。
 > 功能与使用看 [README.md](README.md)；版本记录看 [CHANGELOG.md](CHANGELOG.md)；
 > 自调试与 0.3.0 升级看 [docs/SELF-DEBUG.md](docs/SELF-DEBUG.md)；插件体系看 [docs/PLUGINS.md](docs/PLUGINS.md)；权限看 [docs/PERMISSIONS.md](docs/PERMISSIONS.md)。
-> 整理时间：2026-12-23；v0.2.5 发布更新：2026-12-24；v0.2.6 发布更新：2026-12-24；v0.2.7 发布更新：2026-12-24；v0.2.8 发布更新：2026-12-24；v0.2.9 发布更新：2026-12-24；v0.2.10 发布更新：2026-12-27；v0.2.11 发布更新：2026-12-29。
+> 整理时间：2026-12-23；v0.2.5 发布更新：2026-12-24；v0.2.6 发布更新：2026-12-24；v0.2.7 发布更新：2026-12-24；v0.2.8 发布更新：2026-12-24；v0.2.9 发布更新：2026-12-24；v0.2.10 发布更新：2026-12-27；v0.2.11 发布更新：2026-12-29；v0.2.12 发布更新：2026-12-29。
 
 ---
 
@@ -13,28 +13,28 @@
 |---|---|
 | 定位 | 通用版（无内置 API Key / 无账号），可装到任意支持的 HarmonyOS 平板/手机；带应用内更新、设置面板、CUA、插件安装器 |
 | 工程目录 | `~/harmony-dev/matepadshell-generic` |
-| Git / 远端 | `origin https://github.com/dengxiangtian114-cloud/dsh-ohos`，分支 `main`，v0.2.7 发布提交 `5da5fcd`（`fix: migrate removed 0.4.0 workflow presets`），v0.2.8 发布提交 `4de668b`，v0.2.9 发布提交 `0a95f90`，v0.2.10 发布提交 `f68459e`，v0.2.11 发布提交见 `git log -1` |
+| Git / 远端 | `origin https://github.com/dengxiangtian114-cloud/dsh-ohos`，分支 `main`，v0.2.7 发布提交 `5da5fcd`（`fix: migrate removed 0.4.0 workflow presets`），v0.2.8 发布提交 `4de668b`，v0.2.9 发布提交 `0a95f90`，v0.2.10 发布提交 `f68459e`，v0.2.11 发布提交 `41abefd`（清单修复 `03f7e4f`），v0.2.12 发布提交见 `git log -1` |
 | 包名 | `com.xiang.matepadshell`（与定制版相同，同设备互相覆盖） |
-| 应用版本 | **v0.2.11 / versionCode 1000013**（`AppScope/app.json5`；`build-profile.json5` 的 signingConfigs 为 `[]`） |
-| 内置 DSH | `@deepseek-ai/dsh@0.4.0-rc.2`（payload 为 Release 资产，git 忽略） |
+| 应用版本 | **v0.2.12 / versionCode 1000014**（`AppScope/app.json5`；`build-profile.json5` 的 signingConfigs 为 `[]`） |
+| 内置 DSH | `@deepseek-ai/dsh@0.4.1-alpha.1`（payload 为 Release 资产，git 忽略；alpha 预发布分支） |
 | 目标系统 | HarmonyOS / OpenHarmony API 26，arm64；`compatibleSdkVersion` / `targetSdkVersion` `"6.0.0(20)"`；实测 DevEco Studio 26.0.1 + SDK 26.0.1 |
 | 许可证 | MITNC-1.0（MIT + No Claude License，见 [LICENSE](LICENSE) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)） |
-| 最新 Release | `https://github.com/dengxiangtian114-cloud/dsh-ohos/releases/tag/v0.2.11`（Latest） |
+| 最新 Release | `https://github.com/dengxiangtian114-cloud/dsh-ohos/releases/tag/v0.2.12`（Latest） |
 
-**Release v0.2.11 的 8 个资产**（含 `SHA256SUMS`，与 `~/harmony-dev/dist/dsh-ohos-v0.2.11/SHA256SUMS` 一致）：
+**Release v0.2.12 的 8 个资产**（含 `SHA256SUMS`，与 `~/harmony-dev/dist/dsh-ohos-v0.2.12/SHA256SUMS` 一致）：
 
 | 资产 | 大小 / 说明 |
 |---|---|
-| `dsh-ohos-v0.2.11-signed-debug.hap` | 283,728,420 B；作者 Profile 签名，含 MatePad Mini / MatePad Air / 模拟器登记 UDID（versionCode 1000013）；sha256 `15ca4b8eeec6ec9e4adfac551cef574053a0068b4fb9bd9fdb7972b971ab0d46` |
-| `dsh-ohos-v0.2.11-unsigned.hap.unsigned` | 281,945,212 B；**扩展名 `.hap.unsigned`**，避免旧更新器误选；sha256 `62020dd10b75fd9a078a687daf2cb2699039d4bbfec9503bd1334b11c98aa628` |
-| `update-manifest.json` | 58,297 B；v0.2.10 → v0.2.11 增量清单：426 块（353 块带 `from`），复用 165,826,732 B，网络 117,901,688 B（约 112.44 MiB，73 个 Range 请求，单次上限 4 MiB）；sha256 `f46f513e73a5d49ff45d543df06dc881355a48f101c5c5ffcf56d06ee3ab4311` |
-| `dsh-payload-0.4.0-rc.2-ohos-arm64.tar.gz` | 110,755,968 B；DSH 0.4.0-rc.2 payload（43,291 个文件，tar 条目 48,370）；sha256 `1aee321466a53de0943870dc33eeb0323c7ac53765377e1f64c2674c2816efc6` |
-| `dsh-native-libs-v0.2.11-arm64.tar.gz` | 19,357,398 B；`entry/libs/arm64-v8a` 原生库（含 libnode / libsharp_ohos；内容与 v0.2.4–v0.2.10 相同，按 v0.2.11 重打包）；sha256 `75d43baecde496ff51d4a5f55f06ae425bc99b82056b00af13fee0dbf927e1de` |
-| `dsh-user-seed-v0.2.11.tar.gz` | 4,659,778 B；空凭据最小种子（compatibility 含 `0.3.0-rc.4` / `0.4.0-alpha.1` / `0.4.0-rc.1` / `0.4.0-rc.2`）；sha256 `d841baca5eb938ca1bf0547f48b0720d7de89bcce7cbbad218196a5fdf58c3b1` |
+| `dsh-ohos-v0.2.12-signed-debug.hap` | 284,154,395 B；作者 Profile 签名，含 MatePad Mini / MatePad Air / 模拟器登记 UDID（versionCode 1000014）；sha256 `62cfbcbbff56b79fec4a45a7dd5a38749ec7b9211d908c56b5bdd64389b7eff9` |
+| `dsh-ohos-v0.2.12-unsigned.hap.unsigned` | 282,370,010 B；**扩展名 `.hap.unsigned`**，避免旧更新器误选；sha256 `e4e33e429d2f34f8dfb981c4427d5355e9921649c8a82b2edb7cee0a15a1f8f2` |
+| `update-manifest.json` | 58,580 B；v0.2.11 → v0.2.12 增量清单：428 块（355 块带 `from`），复用 165,817,764 B，网络 118,336,631 B（约 112.85 MiB，73 个 Range 请求，单次上限 4 MiB）；sha256 `e6c1a91fb9782e56b9bb5b190677f0ac266bdddf7f5576dabf2cedee7f1adb07` |
+| `dsh-payload-0.4.1-alpha.1-ohos-arm64.tar.gz` | 111,180,768 B；DSH 0.4.1-alpha.1 payload（43,501 个文件，tar 条目 48,614）；sha256 `1d6f989de8529422d6ff924f850eaef1e296aa7ba8209c0de61e641d45b779d2` |
+| `dsh-native-libs-v0.2.12-arm64.tar.gz` | 19,357,398 B；`entry/libs/arm64-v8a` 原生库（含 libnode / libsharp_ohos；内容与 v0.2.4–v0.2.11 相同，按 v0.2.12 重打包）；sha256 `342975e26ad4a8e435c82caed23ba010756c9121fe36d68aa3db9766cd01d48d` |
+| `dsh-user-seed-v0.2.12.tar.gz` | 4,659,776 B；空凭据最小种子（compatibility 含 `0.3.0-rc.4` / `0.4.0-alpha.1` / `0.4.0-rc.1` / `0.4.0-rc.2` / `0.4.1-alpha.1`）；sha256 `b8b4994c3ece5af83cc18b8a4bbda7a56cb9c70ad7e777a91552bd065f469585` |
 | `dsh-opencode-go-0.7.4-ohos-bundle.tgz` | 16,523,452 B；离线插件包含自带 node_modules（沿用 v0.2.4）；sha256 `68b792377abe0d8bd1fbfa25bdd14476c8fde5e0b4315a4c992b65eacebd0b89` |
-| `SHA256SUMS` | 701 B；上述 7 个资产（不含自身）的 SHA-256 清单；sha256 `08700e11cebd1017d9a42d8bf2872e36bb2cfc8667245bb09d10210c2b6b8198` |
+| `SHA256SUMS` | 704 B；上述 7 个资产（不含自身）的 SHA-256 清单；sha256 `d7d8774ae7b974f85741e0a671ab0167e95da7fec82caed7810585a12452ff20` |
 
-> 说明：v0.2.11 将内置 DSH 升到 `@deepseek-ai/dsh@0.4.0-rc.2`（payload 43,291 文件 / 110,755,968 B，种子 `compatibility.json` 加 `0.4.0-rc.2`），`versionCode 1000013`；模拟器完成 v0.2.10 覆盖升级、全新数据启动、设置/插件页/DSH 版本验证。v0.2.10 将内置 DSH 升到 `@deepseek-ai/dsh@0.4.0-rc.1`（payload 43,283 文件 / 110,753,200 B，种子 `compatibility.json` 加 `0.4.0-rc.1`），加入核心启动进度白屏与画中画核心三态/长文案自适应，`versionCode 1000012`（高于测试 mock 的 1000011，便于模拟器/真机正常覆盖）。v0.2.9 修复真机应用内更新的最终根因：`HdcClient.pushFile` 用 `fs.readSync(fd, buf, { offset: 0, length: n })` 在真机上每轮回读文件头，283 MB 上传全为首块副本（远端 SHA-256 `0dbf462e…`）；v0.2.8 的远端校验发现不符后回退 base64（约 85 KB/s），v0.2.6/v0.2.7 无校验则让 `bm install` 报 `9568320 no signature file`。改为 `fs.readSync(fd, buf)` 顺序读后，MatePad Mini 原生上传 283 MB 约 2.2 秒、远端摘要一致；并在真机完成 v0.2.9→mock v0.2.10 的应用内更新 E2E（2 秒写入 42.3 MB / 270.2 MB，123.0 MB/s，约 6 秒安装完成，旧会话/数据保留）。v0.2.8 的串行发帧、256 KiB 块、失败关闭通道、12 KiB base64 哨兵回退与 `bm install` 前远端 SHA-256 校验保留；v0.2.7 的 DSH 0.4.0 旧预设迁移与 `/debug?read=1` 保留。此前 v0.2.4 及更早的真机记录为历史快照。
+> 说明：v0.2.12 将内置 DSH 升到 `@deepseek-ai/dsh@0.4.1-alpha.1`（payload 43,501 文件 / 111,180,768 B，种子 `compatibility.json` 加 `0.4.1-alpha.1`），`versionCode 1000014`；模拟器完成 v0.2.11 覆盖升级、全新数据启动与 8 个运行时补丁验证。v0.2.11 将内置 DSH 升到 `@deepseek-ai/dsh@0.4.0-rc.2`（payload 43,291 文件 / 110,755,968 B，种子 `compatibility.json` 加 `0.4.0-rc.2`），`versionCode 1000013`；模拟器完成 v0.2.10 覆盖升级、全新数据启动、设置/插件页/DSH 版本验证。v0.2.10 将内置 DSH 升到 `@deepseek-ai/dsh@0.4.0-rc.1`（payload 43,283 文件 / 110,753,200 B，种子 `compatibility.json` 加 `0.4.0-rc.1`），加入核心启动进度白屏与画中画核心三态/长文案自适应，`versionCode 1000012`（高于测试 mock 的 1000011，便于模拟器/真机正常覆盖）。v0.2.9 修复真机应用内更新的最终根因：`HdcClient.pushFile` 用 `fs.readSync(fd, buf, { offset: 0, length: n })` 在真机上每轮回读文件头，283 MB 上传全为首块副本（远端 SHA-256 `0dbf462e…`）；v0.2.8 的远端校验发现不符后回退 base64（约 85 KB/s），v0.2.6/v0.2.7 无校验则让 `bm install` 报 `9568320 no signature file`。改为 `fs.readSync(fd, buf)` 顺序读后，MatePad Mini 原生上传 283 MB 约 2.2 秒、远端摘要一致；并在真机完成 v0.2.9→mock v0.2.10 的应用内更新 E2E（2 秒写入 42.3 MB / 270.2 MB，123.0 MB/s，约 6 秒安装完成，旧会话/数据保留）。v0.2.8 的串行发帧、256 KiB 块、失败关闭通道、12 KiB base64 哨兵回退与 `bm install` 前远端 SHA-256 校验保留；v0.2.7 的 DSH 0.4.0 旧预设迁移与 `/debug?read=1` 保留。此前 v0.2.4 及更早的真机记录为历史快照。
 
 ---
 
@@ -42,9 +42,9 @@
 
 | 设备 | 状态 |
 |---|---|
-| MatePad Mini `6MFBB25A09200145`（MLR-AL00，OpenHarmony 7.0.0.130，API 26，2560×1600） | 当前运行正式 **v0.2.10 / 1000012**（2026-12-27 从 v0.2.9 覆盖升级，旧会话「手机照片识别答题」与数据保留；随后安装并验证用户插件 dsh-research-preset 1.5.0、dsh-opencode-go 0.7.12、dsh-purge-community 1.9.2，三者在 DSH 0.4.0-rc.1 下正常加载；回环 8787 `/info` 为 `hdc=ok`；DeepSeek API Key 已配置）。v0.2.11（DSH 0.4.0-rc.2）本次在模拟器验证并发布，尚未装到 Mini（见 §10）；真机验证细节见 §7 v0.2.9/v0.2.10 条目。 |
+| MatePad Mini `6MFBB25A09200145`（MLR-AL00，OpenHarmony 7.0.0.130，API 26，2560×1600） | 当前运行正式 **v0.2.11 / 1000013**（2026-12-29 通过应用内更新从 v0.2.10 升级，旧会话、凭据与用户插件 dsh-research-preset 1.5.0、dsh-opencode-go 0.7.12、dsh-purge-community 1.9.2 保留；payload 解包 43,291 文件 15,921 ms，DSH 0.4.0-rc.2 启动正常；回环 8787 `/info` 为 `hdc=ok`；DeepSeek API Key 已配置）。v0.2.12（DSH 0.4.1-alpha.1）本次在模拟器验证并发布，尚未装到 Mini（见 §10）；真机验证细节见 §7 v0.2.9/v0.2.10/v0.2.11 条目。 |
 | MatePad Air `5TZBB25901201240`（LRT-W20，API 26，OS `LRT-W20 7.0.0.130(SP8C00E130R2P3)`，UDID `0DF4ACA1214FD5A8A0AF0A7681EF9B74E089708E7B5C0114A5170DC5B8AB1900`） | 运行 v0.2.4，用**本仓库源码** + 新的 DevEco 自动签名 Profile 构建安装（`.sign/sign-config.json5`，823 B，含 MatePad Air / MatePad Mini / 模拟器 3 个 UDID，allowed-acls 含 JIT）。已写入 `DEEPSEEK_API_KEY`（值不在仓库内），配好 `tmp` 工作区与 2 个会话；`hdc tmode port 8710` 后设备内 8787 回环 `hdc=ok`；全功能实测见 §7、§8 |
-| 模拟器 `127.0.0.1:5555`（旧脚本默认 `16555` 为历史地址） | HarmonyOS 7.0.1 / OpenHarmony 7.0.0.130 模拟器（API 26，arm64）；**当前安装最终 signed v0.2.11（283,728,420 B，versionCode 1000013，sha256 `15ca4b8e…`）**，设置页显示 `dsh-ohos v0.2.11` / 当前版本 `v0.2.11`（截图 `shot-20261229-205757.jpeg`）。本轮完成：v0.2.10 覆盖升级保留旧数据与三个用户插件并加载 `@deepseek-ai/dsh@0.4.0-rc.2`（payload 解包 43,291 文件，7,724 ms；无插件 skip）；`bm clean -n ... -d` 全新数据解包 43,291 文件 6,536 ms、授权/预览流程与主界面正常（`shot-20261229-210100.jpeg`）；`bm dump` 确认 versionCode 1000013/versionName 0.2.11；Purge 页确认 DSH 0.4.0-rc.2（1.9.2 标为未验证版本但正常加载）。此前 v0.2.10 白屏/PiP/AA 与 v0.2.8 mock hdcd 等记录见 §7。注意 quickboot 后文件传输通道可能异常，需 `-bootMode coldboot` |
+| 模拟器 `127.0.0.1:5555`（旧脚本默认 `16555` 为历史地址） | HarmonyOS 7.0.1 / OpenHarmony 7.0.0.130 模拟器（API 26，arm64）；**当前安装最终 signed v0.2.12（284,154,395 B，versionCode 1000014，sha256 `62cfbcbb…`）**，设置页显示 `dsh-ohos v0.2.12` / 当前版本 `v0.2.12`（截图 `shot-20261229-222341.jpeg`）。本轮完成：v0.2.11 覆盖升级加载 `@deepseek-ai/dsh@0.4.1-alpha.1`（payload 解包 43,501 文件，6,363 ms；无插件 skip；8 个运行时补丁全部 applied）；`bm clean -n ... -d` 全新数据解包 43,501 文件 6,722 ms、主界面/插件页正常（`shot-20261229-222419.jpeg`、`shot-20261229-222337.jpeg`）；`bm dump` 确认 versionCode 1000014/versionName 0.2.12；payload 内 dsh 版本 `0.4.1-alpha.1`。此前 v0.2.11 与更早记录见 §7。注意 quickboot 后文件传输通道可能异常，需 `-bootMode coldboot` |
 
 ---
 
@@ -52,7 +52,7 @@
 
 ```
 ~/harmony-dev/matepadshell-generic/
-├── AppScope/app.json5                  # bundleName com.xiang.matepadshell；version 0.2.11/1000013
+├── AppScope/app.json5                  # bundleName com.xiang.matepadshell；version 0.2.12/1000014
 ├── build-profile.json5                 # signingConfigs: []（保持干净；构建时临时注入 .sign/sign-config.json5）
 ├── entry/src/main/module.json5         # 权限（约 75 项，含 JIT ACL）+ debug=true + EntryAbility
 ├── entry/src/main/cpp/                 # NAPI：libpipdraw.so（画中画卡片）
@@ -75,7 +75,7 @@
 ├── entry/src/main/resources/resfile/
 │   ├── node/bootstrap.js               # 780 行：补丁 + 种子合并 + 迁移 + ensurePlugins + 核心监督
 │   ├── node/execa-ohos.js              # 纯 JS 插件安装器 shim（替代 pnpm/git/npm exec）
-│   ├── dsh/dsh-payload.tar.gz          # dsh 0.4.0-rc.2 payload（gitignore，Release 资产）
+│   ├── dsh/dsh-payload.tar.gz          # dsh 0.4.1-alpha.1 payload（gitignore，Release 资产）
 │   └── dsh-user.tar.gz                 # 最小用户种子（4.6 MB，gitignore，Release 资产）
 ├── entry/src/main/resources/base|en_US|zh_CN/element/strings.json
 ├── docs/                               # SELF-DEBUG.md / PLUGINS.md / PERMISSIONS.md
@@ -152,7 +152,7 @@
 - 资源比对与下载（v0.2.6 起）：
   - 若 Release 带 `update-manifest*.json`，先取回清单（`manifest.version` 必须等于 latestVersion、`manifest.target.name` 必须等于选中的 HAP 资产名），再把设备侧已安装的 `/data/storage/el1/bundle/entry.hap` 与清单逐块比对：`from` 块按偏移从本机 HAP 读取，`ref` 块用 HTTP Range 下载（要求 206，带重试 3 次），写入 `files/updates/<name>.part`；每次暂停/继续以块为断点，保留 `.part`。
   - 无清单时走 2 MiB Range 分块；后端不支持 Range（HTTP 200）回退整包下载。最终整包 SHA-256 需等于资产 `digest`（`sha256:…`）再原子改名。
-  - 清单统计（v0.2.5→v0.2.6）：500 块，复用 280,051,712 B，网络 3,209,922 B，46 个 Range 请求；（v0.2.6→v0.2.7）：508 块，复用 280,215,552 B，网络 3,053,358 B，47 个 Range 请求；（v0.2.7→v0.2.8）：506 块，复用 280,117,248 B，网络 3,160,153 B，46 个 Range 请求；（v0.2.8→v0.2.9）：510 块（463 块复用），复用 280,199,168 B，网络 3,078,330 B，47 个 Range 请求；（v0.2.9→v0.2.10）：386 块（342 块带 `from`），复用 165,170,798 B，网络 118,553,541 B（约 113.06 MiB，44 个 Range 请求）；（v0.2.10→v0.2.11）：426 块（353 块带 `from`），复用 165,826,732 B，网络 117,901,688 B（约 112.44 MiB，73 个 Range 请求，单次上限 4 MiB）——两次 payload 整体升级，复用率均显著降低。初版清单（399 块/46 Range）把连续差异合并成 115.8 MB 单 Range，MatePad Mini 境内镜像更新在第 392/399 块 `Operation timeout`；生成器增加 `--max-range`（默认 4 MiB）后重生成并替换 Release 清单。生成器 `tools/make-update-manifest.py`（`--target/--base/--version/--base-version/--out`，可选 `--chunk-size/--min-chunk/--merge-gap/--max-range`），夹具 `MANIFEST_PATH`。
+  - 清单统计（v0.2.5→v0.2.6）：500 块，复用 280,051,712 B，网络 3,209,922 B，46 个 Range 请求；（v0.2.6→v0.2.7）：508 块，复用 280,215,552 B，网络 3,053,358 B，47 个 Range 请求；（v0.2.7→v0.2.8）：506 块，复用 280,117,248 B，网络 3,160,153 B，46 个 Range 请求；（v0.2.8→v0.2.9）：510 块（463 块复用），复用 280,199,168 B，网络 3,078,330 B，47 个 Range 请求；（v0.2.9→v0.2.10）：386 块（342 块带 `from`），复用 165,170,798 B，网络 118,553,541 B（约 113.06 MiB，44 个 Range 请求）；（v0.2.10→v0.2.11）：426 块（353 块带 `from`），复用 165,826,732 B，网络 117,901,688 B（约 112.44 MiB，73 个 Range 请求，单次上限 4 MiB）；（v0.2.11→v0.2.12）：428 块（355 块带 `from`），复用 165,817,764 B，网络 118,336,631 B（约 112.85 MiB，73 个 Range 请求，单次上限 4 MiB）——三次 payload 整体升级，复用率均显著降低。初版清单（399 块/46 Range）把连续差异合并成 115.8 MB 单 Range，MatePad Mini 境内镜像更新在第 392/399 块 `Operation timeout`；生成器增加 `--max-range`（默认 4 MiB）后重生成并替换 Release 清单。生成器 `tools/make-update-manifest.py`（`--target/--base/--version/--base-version/--out`，可选 `--chunk-size/--min-chunk/--merge-gap/--max-range`），夹具 `MANIFEST_PATH`。
   - 下载控制（`UpdateControl`）：`pause()` / `resume()` / `cancel()`；设置面板进度卡片在下载阶段提供「停止下载」「继续更新」「删除下载项」。
 - 校验与安装：
   - 优先宿主桥：`POST http://127.0.0.1:8790/install-hap`（`UpdateManager` 里 `BRIDGE_BASE`），宿主桥下载/接收 → 写 `/tmp/dsh-ohos-updates/<name>` → `hdc install -r`；进度转到 `GET /install-progress`。
@@ -211,10 +211,10 @@ cp /tmp/build-profile.orig.json5 build-profile.json5   # 还原，保持 git cle
 
 ### 5.3 发布新版流程
 
-1. 改 `AppScope/app.json5` 的 `versionName` / `versionCode`（必须递增；当前 0.2.11 / 1000013）。
+1. 改 `AppScope/app.json5` 的 `versionName` / `versionCode`（必须递增；当前 0.2.12 / 1000014）。
 2. 更新 `CHANGELOG.md`、`README.md`（badge / 版本 / Release 资产表 / 更新内容 / 文档）与 `HANDOVER.md`。
 3. 按 5.2 构建 signed + 5.1 构建 unsigned；**把 unsigned 重命名为 `dsh-ohos-vX.Y.Z-unsigned.hap.unsigned`**（防止旧更新器把它当 HAP 选中）。
-4. 组装 `~/harmony-dev/dist/dsh-ohos-vX.Y.Z/`：两个 HAP、`dsh-payload-0.4.0-rc.2-ohos-arm64.tar.gz`（v0.2.11 起随 payload 升级更新，当前 110,755,968 B，sha 1aee3214…；旧版本可从对应 Release 复用）、`dsh-native-libs-vX.Y.Z-arm64.tar.gz`（从 `entry/libs/arm64-v8a` 打包，v0.2.1 起内容未变，只是改名；注意 `COPYFILE_DISABLE=1 tar --format ustar -czf` 避免 `._*`）、`dsh-user-seed-vX.Y.Z.tar.gz`（从 `entry/src/main/resources/resfile/dsh-user.tar.gz` 复制）、`dsh-opencode-go-0.7.4-ohos-bundle.tgz`（如需）、`update-manifest.json`（**target 必须是本版 signed HAP 文件名**：`python3 tools/make-update-manifest.py --version X.Y.Z --target dist/…/dsh-ohos-vX.Y.Z-signed-debug.hap --base 上版-signed.hap --base-version 上版 --out dist/…/update-manifest.json --chunk-size 1048576 --min-chunk 16384 --merge-gap 65536`）、`SHA256SUMS`（`shasum -a 256 *`）。
+4. 组装 `~/harmony-dev/dist/dsh-ohos-vX.Y.Z/`：两个 HAP、`dsh-payload-0.4.1-alpha.1-ohos-arm64.tar.gz`（v0.2.12 起随 payload 升级更新，当前 111,180,768 B，sha 1d6f989d…；旧版本可从对应 Release 复用）、`dsh-native-libs-vX.Y.Z-arm64.tar.gz`（从 `entry/libs/arm64-v8a` 打包，v0.2.1 起内容未变，只是改名；注意 `COPYFILE_DISABLE=1 tar --format ustar -czf` 避免 `._*`）、`dsh-user-seed-vX.Y.Z.tar.gz`（从 `entry/src/main/resources/resfile/dsh-user.tar.gz` 复制）、`dsh-opencode-go-0.7.4-ohos-bundle.tgz`（如需）、`update-manifest.json`（**target 必须是本版 signed HAP 文件名**：`python3 tools/make-update-manifest.py --version X.Y.Z --target dist/…/dsh-ohos-vX.Y.Z-signed-debug.hap --base 上版-signed.hap --base-version 上版 --out dist/…/update-manifest.json --chunk-size 1048576 --min-chunk 16384 --merge-gap 65536`）、`SHA256SUMS`（`shasum -a 256 *`）。
 5. 提交并 push（`git diff --check`、secret 扫描、确认 `build-profile.json5` 已还原）。
 6. `gh release create vX.Y.Z --repo dengxiangtian114-cloud/dsh-ohos --title "dsh-ohos vX.Y.Z" --notes-file /tmp/release-notes-vX.Y.Z.md --latest dist/... 资产`。
    - **在 dist 目录执行不带 `--repo` 会报 not a git repository**；加 `--repo` 或 cd 仓库。
@@ -277,6 +277,7 @@ Web token 从日志取得后，以 `token` 换 cookie（`dsh-auth-…`），然�
 
 ## 7. 关键验证记录（2026-12 交接前）
 
+- **模拟器 v0.2.12（2026-12-29，DSH 0.4.1-alpha.1）**：`Emulator -start "MatePad Pro 13" -bootMode coldboot` 冷启后模拟器在线（127.0.0.1:5555）。① **覆盖升级**：从 v0.2.11/1000013 覆盖安装 signed v0.2.12（284,154,395 B，versionCode 1000014），启动日志 `extracting payload ... mark= v2-111180768 prev= v2-110755968`、`extracted files 43501 in 6363 ms`、`user files synced 4006`、`plugins installed 3 bundles added 0 total 6`、`core worker thread 1 up v26.13.0`、`dsh web`、`runCli settled`，无 `skipping profile bundle`；flock/cua/plugin-manager/title cache/title fallback/resource protocol/link/attachment 8 个运行时补丁全部 `applied`；Web UI 正常打开，插件页正常（`shot-20261229-222337.jpeg`），设置页显示 `dsh-ohos v0.2.12` / 当前版本 `v0.2.12`（`shot-20261229-222341.jpeg`）。② **全新数据**：`bm clean -n com.xiang.matepadshell -d` 后启动，`extracting payload ... prev= `、`extracted files 43501 in 6722 ms`、`user files synced 4006`、`plugins installed 43 bundles added 0 total 6`、`core worker thread 1 up v26.13.0`、`dsh web`、`runCli settled`，无插件 skip（`shot-20261229-222419.jpeg`）。③ `bm dump` 确认 applicationInfo `versionCode 1000014` / `versionName 0.2.12`；payload 内 `@deepseek-ai/dsh/package.json` 为 `0.4.1-alpha.1`；`/info` 返回 hdc=down 属模拟器无 hdcd 预期。
 - **模拟器 v0.2.11（2026-12-29，DSH 0.4.0-rc.2）**：`Emulator -start "MatePad Pro 13" -bootMode coldboot` 冷启后模拟器在线（127.0.0.1:5555）。① **覆盖升级**：从已装 v0.2.10（含用户插件 dsh-research-preset 1.5.0、dsh-opencode-go 0.7.12、dsh-purge-community 1.9.2）安装 signed v0.2.11（versionCode 1000013），启动日志 `extracting payload ... mark= v2-110755968 prev= v2-110753200`、`extracted files 43291 in 7724 ms`、`user files synced 4006`、`plugins installed 3 bundles added 0 total 9`、`core worker thread 1 up v26.13.0`、`dsh web`、`runCli settled`，无 `skipping profile bundle`；用户 `.dsh/profiles/web/compatibility.json` 已同步含 `0.4.0-rc.2`，Web UI 正常；插件页显示三个用户插件（`shot-20261229-205530.jpeg`），设置页显示 `dsh-ohos v0.2.11` / 当前版本 `v0.2.11`（`shot-20261229-205757.jpeg`）；Purge 页确认 DSH `0.4.0-rc.2`（1.9.2 标「未验证版本」，提示可更新至 1.9.7，但已加载可用；`shot-20261229-205551.jpeg`）。`bm dump` 确认 versionCode `1000013` / versionName `0.2.11`。② **全新数据**：`bm clean -n com.xiang.matepadshell -d` 后启动，`extracting payload ... prev= `、`extracted files 43291 in 6536 ms`、`user files synced 4006`、`plugins installed 43 bundles added 0 total 6`、`core worker thread 1 up v26.13.0`、`dsh web`、`runCli settled`，无插件 skip；文件/截屏/麦克风/位置/运动权限与预览版说明流程通过，主界面正常（`shot-20261229-210100.jpeg`）。③ `/info` 返回 hdc=down 属模拟器无 hdcd 预期；signed 包覆盖安装成功。
 - **模拟器 v0.2.10（2026-12-27，DSH 0.4.0-rc.1 + 白屏进度 + PiP）**：`Emulator -start "MatePad Pro 13"` 冷启后模拟器在线（127.0.0.1:5555）。① **旧数据覆盖升级**：从 mock v0.2.10/1000011（数据内为 DSH 0.4.0-alpha.1、dshmarket 1.88.11 等 14 bundle）覆盖安装 signed v0.2.10，AppScope 1000012；启动自动同步新种子并解包 payload 43,283 文件（`7,056 ms`），日志 `core worker thread 1 up v26.13.0`、`runCli settled`，Web UI 正常（预览版说明→开始使用；插件页「我的/发现」可开，截图 `shot-20261227-020646.jpeg`）。② **全新数据**：`bm clean -n com.xiang.matepadshell -d` 重装授权后首次启动解包 43,283 文件 `7,423 ms`（`bootstrap progress` 日志从 读取并校验本地数据→解包 43,283 个文件→初始化→启动核心→加载模块→就绪），随后约 1.6 秒内 WebView 加载会话；`payload` 日志显示 2,000/4,000…/末尾递增计数。③ **白屏进度**：截到启动阶段页面 `shot-20261227-020136.jpeg`（标题「DSH 核心正在启动」、步骤「启动 DSH 核心进程」、详情「创建 Node Worker」）与 `shot-20261227-020137.jpeg`（步骤「初始化 DSH 插件与服务」、详情「等待 DSH 插件树与服务就绪」）；进入 Agents（pane=1）时 `shot-20261227-020409.jpeg` 仅看到 AA 的 Loading，无核心白屏遮罩。④ **PiP**：后台启动时 hilog `pipCard` 先绘「DSH核心正在启动」灰点 spin=true，约 2 秒后切「DSH核心已经启动」绿点 spin=false；截图 `shot-20261227-015700.jpeg` 与 `015704.jpeg` 文案完整无截断；回前台后退出再后台显示「DSH处于空闲状态」完整（`015738.jpeg`）。⑤ **核心关闭**：点侧栏核心开关后前台显示白底「核心已关闭」（`015807.jpeg`），退后台 PiP 显示「DSH核心已经关闭」（`015810.jpeg`），hilog 同步出现该文案；重开核心恢复进度与启动。⑥ 最终 signed 包（含 AppScope 1000012）`verify-app success`，覆盖安装并启动成功，设置页 `shot-20261227-021010.jpeg` 显示 v0.2.10 / 当前 v0.2.10；`/info` 返回 hdc=down 属模拟器无 hdcd 的预期。
 - **MatePad Mini v0.2.9（2026-12-24，真机回归）**：Mini 原装 v0.2.6/1000007 → 用电脑 `hdc install -r` 覆盖 v0.2.8/1000009（数据保留，旧会话「手机照片识别答题」、14 个 bundle、凭据仍在；启动日志 `legacy profile config migrated fields= 12`、`plugins installed 3 bundles added 0 total 14`、`runCli settled`、cua provider loaded；跳过不兼容 dshmarket 1.88.8 / dsh-research-preset 1.4.0 / dsh-opencode-go 0.7.4）。设备内 8787 hdc=ok；mock v0.2.9 应用内更新时 UI 写入仅约 85 KB/s（写入 3.3 MB 后 force-stop），日志显示 native `pushFile 283277437B ch=1 huge=true chunk=262144` 约 2.3 秒结束后 `远端 SHA-256 不符（0dbf462e…）` 并回退 base64；拉回 `/data/local/tmp/dsh-ohos-update.hap` 对比发现 1081 个 256 KiB 块全等于第 0 块。根因 `HdcClient.pushFile` 的 `fs.readSync(fd, buf, { offset: 0, length: n })`；改为 `fs.readSync(fd, buf)` 后探针 `/hdcpush` native 约 2.2 秒完成，远端 SHA-256 与本地一致（`9b19f64a…`）。随后用修复版 v0.2.9 在 Mini 上连接 Mac fixture（`PORT=8800 MOCK_VERSION=0.2.10`，mock HAP 283,277,498 B sha `53629df9…`/versionCode 1000011）：开始更新约 2 秒显示 42.3 MB / 270.2 MB（15%，**123.0 MB/s**），约 6 秒后 `bm dump` 为 1000011/0.2.10，应用退出后重启 mock 包，旧会话和数据正常；全程未回退 base64。测完 `hdc install -d -r` 装回正式 v0.2.9/1000010 成功，启动后旧会话仍正常。证据截图：`shot-20261224-125601.jpeg`、`125616`、`125643`（v0.2.8 设置）、`125807`、`125849`、`125908`（慢速写入）、`131809`、`131952`（发现 v0.2.10）、`132021`（123 MB/s 写入）、`132125`（mock v0.2.10 会话）、`132721`（装回 v0.2.9 后会话）。
@@ -296,7 +297,7 @@ Web token 从日志取得后，以 `token` 换 cookie（`dsh-auth-…`），然�
 1. **应用内更新的设备内写入（v0.2.8 加固 + v0.2.9 根因修复）**：`HdcClient.pushFile()` 走 WAKEUP→CHECK→BEGIN→DATA→FINISH（串行发帧，huge 块 ≤256 KiB / stable 48 KiB），v0.2.9 将本地读取改为顺序 `fs.readSync(fd, buf)`（原 `{offset:0}` 在真机每块重读文件头，283 MB 全为首块副本，远端 SHA-256 不符）；失败自动回退 base64（12 KiB/块 + `__DSH_OK__/__DSH_FAIL__` 哨兵）；`UpdateManager.installLocalFile` 写入后用设备 `sha256sum` 核对远端 SHA-256 一致才 `bm install`。MatePad Mini 真机已验证（原生 283 MB 约 2.2s、应用内更新 mock v0.2.10 以 123 MB/s 写入约 6s 安装完成，数据保留）；模拟器无 hdcd，三条 mock hdcd 链路仍见 §7。v0.2.6/v0.2.7 旧客户端无远端校验，遇 `error: no signature file`（9568320）需用电脑 hdc/宿主桥安装一次最新版后再用应用内更新；v0.2.8/v0.2.9 能核对远端 SHA-256，但会因旧版上传损坏回退到约 85 KB/s 的 base64（50 多分钟），也建议电脑安装一次。宿主桥（8790）流程仍优先。
 2. **发布 HAP 只签名了作者登记的设备**：新设备要装 signed 需先 DevEco 自动签名登记 UDID（见 §5.2）；通用分发给他人时应给对方构建自签的指引，或让其用 unsigned（自行签名）。
 3. **旧 DSH 0.2.x/0.3.0 配置升级**：`migrateLegacyProfileConfig` 处理已知的 `imageMaxBytes`/默认模型/tool-office/tool-executor-ptc 及 v0.2.7 的 workflow/Ralph 插件行、`workflowEngine`、`toolOrder` 清理（按旧预设中保存的整份列表）；若用户 `cordis.patch.yml` 还有其他版本不认的字段仍会报错，需要看启动日志的 `Error name`/`Stacktrace` 再扩展迁移。设备上遇到“新建会话失败 … never started + 输入框在默认占位/会话不可用间闪动”先查 `cordis.patch.yml` 是否残留旧插件行。
-4. **插件兼容**（截至 2026-12-29）：种子 `compatibility.json` 现允许 `@agents-anywhere/dsh-bridge-next@2.1.0` 运行在 `0.3.0-rc.4` / `0.4.0-alpha.1` / `0.4.0-rc.1` / `0.4.0-rc.2`（其 npm peer 仍要求 `<0.3.0-0`，跟进上游新版）。模拟器 v0.2.11+rc.2 下用户插件 `dsh-research-preset 1.5.0`、`dsh-opencode-go 0.7.12`、`dsh-purge-community 1.9.2` 均可加载；Purge 1.9.2 将 rc.2 标为「未验证版本」并提示可更新 1.9.7。此前的 1.4.0/0.7.4/1.8.22 适配与 PR 见对应上游（research PR #1、purge PR #638、opencode PR #226）。
+4. **插件兼容**（截至 2026-12-29）：种子 `compatibility.json` 现允许 `@agents-anywhere/dsh-bridge-next@2.1.0` 运行在 `0.3.0-rc.4` / `0.4.0-alpha.1` / `0.4.0-rc.1` / `0.4.0-rc.2` / `0.4.1-alpha.1`（其 npm peer 仍要求 `<0.3.0-0`，跟进上游新版）。模拟器 v0.2.11+rc.2 下用户插件 `dsh-research-preset 1.5.0`、`dsh-opencode-go 0.7.12`、`dsh-purge-community 1.9.2` 均可加载；Purge 1.9.2 将 rc.2 标为「未验证版本」并提示可更新 1.9.7。v0.2.12 本轮模拟器为干净数据（仅 3 个随包插件），尚未验证这三个用户插件在 0.4.1-alpha.1 下的兼容性。此前的 1.4.0/0.7.4/1.8.22 适配与 PR 见对应上游（research PR #1、purge PR #638、opencode PR #226）。
 5. **dsh-opencode-go 最新版（npm 0.7.12）的 engines 要求 Node `^24.22.3 || >=26.13.1`，而 libnode 是 v26.13.0**：DSH 只检查插件 `engines.dsh`（不校验 node engines），0.7.12 已在 DSH 0.4.0-rc.1/rc.2 的实际运行中加载并完成模型聊天；0.7.4（旧）只声明到 DSH `<0.4.0-0`，应改用 0.7.12 自包含 bundle。OpenHarmony 离线包必须自带 `node_modules`（0.7.12 打包后 71 个生产包、约 16 MB、无原生 `.node`），生成脚本见上游 `Dsh-opencode-go` PR #226 的 `scripts/build-ohos-bundle.mjs`。
 6. **`dsh-opencode-go` 插件只有配置了账号/凭据才 ready**；空账号时 `models/catalog` 不出现其分组（设置 → OpenCode Go → 添加账号：名称 + API Key，或 `credentials/set` + `settings/mutate` 复制账号）。模型名显示名在 `llm-deepseek.models[0].name`（用户要求 `DeepSeek-V4.1-Flash-1214`）。
 7. **DSH Web 与 release notes**：`UpdateManager.check` 截断 20,000 字符；`MarkdownReader` 是自研轻量解析（等宽表格、无嵌套列表渲染），遇到 Release notes 用新语法别指望全渲染；`notesReaderOverlay` Scroll 已加 `.align(Alignment.TopStart)`（v0.2.1 修）。
@@ -304,7 +305,7 @@ Web token 从日志取得后，以 `token` 换 cookie（`dsh-auth-…`），然�
 9. **模拟器无 hdcd / `hdc tmode port 8710` 不支持模拟器**（例：`[Fail][E001300] Not support tmode for Emulator`），设备内 8787 自调试在模拟器上不可用，需走宿主桥 / 8787 或 hd.sh；真机执行 `hdc -t <key> tmode port 8710` 后 `/info` 才是 `hdc=ok`。`/data/storage/el1/bundle/entry.hap` 对应用自身可读（增量更新的比对基准）；`/data/app/el2/100/base/com.xiang.matepadshell/haps/entry/files/updates` 可从主机用 `hdc shell rm` 清理测试遗留。
 10. **`user seed` 的 `cordis.patch.yml` 只含 `ui-chat transcriptView: verbose`**，别把设备上的用户配置反向提交进种子；种子必须保持空凭据。
 11. **dispatch/工具注意**：`node` 不在 PATH，必须用 DevEco 目录里的完整路径或导出 PATH；`hvigorw` 构建要 `DEVECO_SDK_HOME`。`hdc fport rm` 的 taskstr 带 `connectKey|方向|` 前缀，直接填 `"tcp:a tcp:b"` 删不掉（会报 `Remove forward ruler failed`）；不影响转发功能。
-12. **DSH 0.4.0-rc.2 的 Node engines 声明为 `^24.22.3 || >=26.13.1`，而平板 libnode 为 26.13.0**：v0.2.10（rc.1）与 v0.2.11（rc.2）模拟器验证启动/会话/插件页正常；如后续 DSH 版本强制 gate 或出现 Node API 缺失，需同步升级 libnode 并重做 sharp/libnode 补丁。
+12. **DSH 0.4.1-alpha.1 的 Node engines 声明为 `^24.22.3 || >=26.13.1`，而平板 libnode 为 26.13.0**：v0.2.10（rc.1）、v0.2.11（rc.2）与 v0.2.12（0.4.1-alpha.1）模拟器验证启动/插件树正常；如后续 DSH 版本强制 gate 或出现 Node API 缺失，需同步升级 libnode 并重做 sharp/libnode 补丁。
 
 ---
 
@@ -312,9 +313,9 @@ Web token 从日志取得后，以 `token` 换 cookie（`dsh-auth-…`），然�
 
 | 维度 | 通用版（本工程） | 定制版（../matepadshell） |
 |---|---|---|
-| Git / 发布 | GitHub `dengxiangtian114-cloud/dsh-ohos`，Release v0.2.11 | 本地无 git、无 Release |
-| 应用版本 | 0.2.11 / 1000013 | 1.0.0 / 1000000 |
-| 内置 DSH | 0.4.0-rc.2 | 0.2.2-rc.5 |
+| Git / 发布 | GitHub `dengxiangtian114-cloud/dsh-ohos`，Release v0.2.12 | 本地无 git、无 Release |
+| 应用版本 | 0.2.12 / 1000014 | 1.0.0 / 1000000 |
+| 内置 DSH | 0.4.1-alpha.1 | 0.2.2-rc.5 |
 | 种子 | 4.6 MB 最小化（空凭据、3 随包插件、tablet-self、~40 profile-deps、compatibility.json） | 23.7 MB 全量（真实 key、10 旧插件、个人 skills/presets、cordis.patch.yml 初版） |
 | 种子同步 | v2 合并（保留旧凭据/cordis.patch，合并 package.json）+ 0.3.0 迁移 | 覆盖式（tar 大小标记，无保留逻辑） |
 | 随包插件 | dsh-pip-status / AA bridge / dsh-cua-harmonyos | 10 个 0.2.2 时代插件（含 dsh-opencode-go 0.5.4 等） |
@@ -330,8 +331,8 @@ Web token 从日志取得后，以 `token` 换 cookie（`dsh-auth-…`），然�
 
 ## 10. 待办 / 接手建议
 
-1. **数据与发布**：v0.2.11 已发布（DSH 升级 `@deepseek-ai/dsh@0.4.0-rc.2` 43,291 文件；模拟器 v0.2.10 覆盖升级与全新数据启动验证）；v0.2.10 为上一版（DSH 0.4.0-rc.1、核心启动白屏、PiP 三态/字号自适应）；v0.2.9 修复真机上传 `readSync` 偏移。下个 patch release 按 §5.3 走。
-2. **真机安装 v0.2.11**：Mini 当前为 v0.2.10/1000012（数据与用户插件保留），可在连接后按 §5 用电脑 `hdc install -r dist/dsh-ohos-v0.2.11/dsh-ohos-v0.2.11-signed-debug.hap` 覆盖安装，验证 DSH rc.2 在真机的会话/启动效果；v0.2.11 本轮按用户要求在模拟器验证。后续若系统 hdcd 行为变化，按 §7 的 `/hdcpush` 探针与 mock hdcd 方法复测。
+1. **数据与发布**：v0.2.12 已发布（DSH 升级 `@deepseek-ai/dsh@0.4.1-alpha.1` 43,501 文件；模拟器 v0.2.11 覆盖升级与全新数据启动验证）；v0.2.11 为上一版（DSH 0.4.0-rc.2、增量清单 4 MiB Range 上限与 Mini 应用内更新验证）；v0.2.10 核心启动白屏、PiP 三态/字号自适应。下个 patch release 按 §5.3 走。
+2. **真机安装 v0.2.12**：Mini 当前为 v0.2.11/1000013（数据与用户插件保留），可在连接后按 §5 用电脑 `hdc install -r dist/dsh-ohos-v0.2.12/dsh-ohos-v0.2.12-signed-debug.hap` 覆盖安装，验证 DSH 0.4.1-alpha.1 在真机的会话/启动效果；v0.2.12 本轮按用户要求在模拟器验证。后续若系统 hdcd 行为变化，按 §7 的 `/hdcpush` 探针与 mock hdcd 方法复测。
 3. **CUA 依赖宿主桥**：真机侧若不开宿主桥回退 8787 `/sh`（需设备内 hdcd TCP 在线）仍可用；后续可考虑把 8790 桥能力内置到 app 的 8787 服务里（减少一步 rport）。
 4. **无线调试**：文档已写 `tconn`，但本机 AP 隔离未验；给用户的教程需说明设备与电脑同网段且允许 mDNS/端口。
 5. **插件兼容矩阵**持续跟踪（见 §8.4）；尤其 `@agents-anywhere/dsh-bridge-next` 的 peer 范围、DSH 0.3.0 后续 rc 的字段迁移。
@@ -359,7 +360,7 @@ Web token 从日志取得后，以 `token` 换 cookie（`dsh-auth-…`），然�
 ## 12. 关键文档索引
 
 - [README.md](README.md)：总说明、Release 资产表、构建、兼容性要点、限制、致谢
-- [CHANGELOG.md](CHANGELOG.md)：v0.2.0–v0.2.11 记录
+- [CHANGELOG.md](CHANGELOG.md)：v0.2.0–v0.2.12 记录
 - [docs/SELF-DEBUG.md](docs/SELF-DEBUG.md)：8787 回环、各种端点、DSH 0.3.0/0.4.0 升级检查表与迁移排障
 - [docs/PLUGINS.md](docs/PLUGINS.md)：种子与 profile 结构、execa-ohos shim 细节、dsh-cua-harmonyos、插件市场夹具、已验证矩阵
 - [docs/PERMISSIONS.md](docs/PERMISSIONS.md)：权限判断与 ACL 墙
