@@ -1,5 +1,29 @@
 # Changelog
 
+## v0.2.11（2026-12-29）
+
+应用版本：`versionName: 0.2.11`，`versionCode: 1000013`（可从 `0.2.10 / 1000012` 及更早版本覆盖升级）。
+
+### 变更
+
+- **升级内置 DSH 至 `@deepseek-ai/dsh@0.4.0-rc.2`**
+  - 2026-12-29 核对 npm `@deepseek-ai/dsh`：`latest=0.4.0-rc.1`、`next=0.4.0-rc.2`、`alpha=0.4.0-alpha.3`；采用 0.4 系列最新预发布 `0.4.0-rc.2`。`engines.node` 仍为 `^24.22.3 || >=26.13.1`，本外壳沿用 libnode 26.13.0 并在模拟器实测通过。
+  - 新 payload 为 43,291 个文件、48,370 个 tar 条目、110,755,968 字节：从 npm 安装（668 包）裁剪 `@deepseek-ai/dsh` 自身包层、`@deepseek-ai/libreoffice-kit-darwin-arm64`、`@img/sharp-darwin-arm64`、`@img/sharp-libvips-darwin-arm64` 与 `sherpa-onnx-darwin-arm64`；所有 `@deepseek-ai/*` 核心包更新到 0.4.0-rc.2，并带入若干传递依赖补丁版本（aws-sdk、smithy、ajv、eventsource-parser、form-data-encoder、shell-quote 等）。`sharp` 0.35.5 与 `node-addon-require-builtin` 0.1.10 未变，继续复用 OHOS `openharmony-arm64` dlopen 补丁与 `--expose-internals` JS fallback。
+  - 用户种子 `profiles/web/compatibility.json` 增加 `0.4.0-rc.2`（保留 `0.3.0-rc.4`、`0.4.0-alpha.1`、`0.4.0-rc.1`），`cordis.patch.yml` 注释同步；`ensureUserFiles()` 的 v2 合并继续保留 `.credentials.yaml`、用户会话与用户插件。
+
+### 模拟器验证（HarmonyOS 7.0.1，API 26，arm64）
+
+- 覆盖升级：在已装 v0.2.10/1000012（含用户插件 dsh-research-preset 1.5.0、dsh-opencode-go 0.7.12、dsh-purge-community 1.9.2）的模拟器上安装 v0.2.11 signed 包成功；`node.log` 显示 `extracting payload ... mark= v2-110755968 prev= v2-110753200`、`extracted files 43291 in 7724 ms`、`user files synced 4006`、`plugins installed 3 bundles added 0 total 9`、`core worker thread 1 up v26.13.0`、`dsh web`、`runCli settled`，无 `skipping profile bundle`。Web UI 正常，插件页显示三个用户插件（`shot-20261229-205530.jpeg`），设置页显示 `dsh-ohos v0.2.11` / 当前版本 `v0.2.11`（`shot-20261229-205757.jpeg`）。
+- Purge 状态页显示 `DSH 0.4.0-rc.2`；其 1.9.2 将 rc.2 标为「未验证版本」并提示可更新到 1.9.7，但插件正常加载、仍可使用（`shot-20261229-205551.jpeg`）。`bm dump` 确认 applicationInfo `versionCode 1000013` / `versionName 0.2.11`。
+- 全新数据：`bm clean -n com.xiang.matepadshell -d` 后启动，`extracting payload ... prev= `、`extracted files 43291 in 6536 ms`、`user files synced 4006`、`plugins installed 43 bundles added 0 total 6`、`core worker thread 1 up v26.13.0`、`dsh web`、`runCli settled`，无插件 skip；首次文件/截屏/麦克风/位置/运动权限与预览版说明流程通过，主界面正常（`shot-20261229-210100.jpeg`）。
+
+### 说明
+
+- signed `dsh-ohos-v0.2.11-signed-debug.hap` 283,728,420 字节（sha256 `15ca4b8eeec6ec9e4adfac551cef574053a0068b4fb9bd9fdb7972b971ab0d46`）；unsigned 281,945,212 字节（sha256 `62020dd10b75fd9a078a687daf2cb2699039d4bbfec9503bd1334b11c98aa628`）。
+- `update-manifest.json`（v0.2.10 → v0.2.11）：55,059 字节，399 块（353 块复用），复用 165,826,732 字节，网络 117,901,688 字节（约 112.44 MiB，46 个 Range 请求），manifest sha256 `bc3552f888d518ae3aa930dc696bab59b3bd26556bfeadd348c27e6b2f5c67b3`。
+- 新 payload 资产 `dsh-payload-0.4.0-rc.2-ohos-arm64.tar.gz` 110,755,968 字节（sha256 `1aee321466a53de0943870dc33eeb0323c7ac53765377e1f64c2674c2816efc6`）；新种子 `dsh-user-seed-v0.2.11.tar.gz` 4,659,778 字节（sha256 `d841baca5eb938ca1bf0547f48b0720d7de89bcce7cbbad218196a5fdf58c3b1`）；native-libs 重打包 19,357,398 字节（sha256 `75d43baecde496ff51d4a5f55f06ae425bc99b82056b00af13fee0dbf927e1de`）；opencode 包沿用 0.7.4（sha256 `68b792377abe0d8bd1fbfa25bdd14476c8fde5e0b4315a4c992b65eacebd0b89`）。
+- Release 为 8 个资产（含 SHA256SUMS 701 字节，sha256 `692b84a4f1368abe855f9f9edaeb78e3143695ef4572edb210df3247ff9f9f69`）。
+
 ## v0.2.10（2026-12-27）
 
 应用版本：`versionName: 0.2.10`，`versionCode: 1000012`（可从 `0.2.9 / 1000010` 及更早版本覆盖升级；v0.2.8/v0.2.9 在上传时仍会因 `readSync` 偏移损坏回退到约 85 KB/s base64，建议旧设备先用电脑 `hdc install -r` 安装本版）。
