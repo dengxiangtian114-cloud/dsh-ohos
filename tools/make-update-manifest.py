@@ -43,6 +43,8 @@ def main() -> int:
                     help="leaf size for unmatched regions; reused matches may be smaller")
     ap.add_argument("--merge-gap", type=int, default=64 * 1024,
                     help="merge downloaded ranges when the reused gap between them is <= this")
+    ap.add_argument("--max-range", type=int, default=4 * 1024 * 1024,
+                    help="maximum merged download range length (keeps each HTTP Range request bounded and retryable)")
     ap.add_argument("--search-window", type=int, default=32 * 1024 * 1024)
     args = ap.parse_args()
 
@@ -56,6 +58,7 @@ def main() -> int:
     chunk_size = max(1, args.chunk_size)
     min_chunk = max(1, min(args.min_chunk, chunk_size))
     merge_gap = max(0, args.merge_gap)
+    max_range = max(1, args.max_range)
 
     raw = []  # [offset, length, from_or_None]
     last_from = -1
@@ -123,6 +126,8 @@ def main() -> int:
         end = item[0] + item[1]
         i += 1
         while i < len(raw):
+            if raw[i][0] + raw[i][1] - start > max_range:
+                break
             if raw[i][2] is None:
                 end = raw[i][0] + raw[i][1]
                 i += 1
@@ -131,12 +136,19 @@ def main() -> int:
             j = i
             while j < len(raw) and raw[j][2] is not None:
                 j += 1
-            if j < len(raw) and raw[j][2] is None and raw[j][0] - end <= merge_gap:
+            if j < len(raw) and raw[j][2] is None and raw[j][0] - end <= merge_gap and \
+                    raw[j][0] + raw[j][1] - start <= max_range:
                 end = raw[j][0] + raw[j][1]
                 i = j + 1
                 continue
             break
-        chunks.append({"o": start, "l": end - start, "h": sha256_bytes(target[start:end])})
+        # Defensive split in case a single raw downloaded piece is larger than
+        # max_range (for example when --min-chunk is configured above it).
+        pos = start
+        while pos < end:
+            piece_end = min(end, pos + max_range)
+            chunks.append({"o": pos, "l": piece_end - pos, "h": sha256_bytes(target[pos:piece_end])})
+            pos = piece_end
 
     reused = sum(c["l"] for c in chunks if "from" in c)
     network = sum(c["l"] for c in chunks if "from" not in c)

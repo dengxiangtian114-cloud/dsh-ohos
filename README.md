@@ -42,8 +42,8 @@
    - 升级后 `bm dump` 确认 applicationInfo `versionCode 1000013` / `versionName 0.2.11`。
 3. **构建与清单**
    - signed `dsh-ohos-v0.2.11-signed-debug.hap` 283,728,420 字节（sha256 `15ca4b8eeec6ec9e4adfac551cef574053a0068b4fb9bd9fdb7972b971ab0d46`）；unsigned 281,945,212 字节（sha256 `62020dd10b75fd9a078a687daf2cb2699039d4bbfec9503bd1334b11c98aa628`）。
-   - `update-manifest.json`（v0.2.10 → v0.2.11）：55,059 字节，399 块（353 块复用），复用 165,826,732 字节，网络下载 117,901,688 字节（约 112.44 MiB，46 个 Range 请求），manifest sha256 `bc3552f888d518ae3aa930dc696bab59b3bd26556bfeadd348c27e6b2f5c67b3`。
-   - 资产：payload `1aee321466a53de0943870dc33eeb0323c7ac53765377e1f64c2674c2816efc6`；种子 `d841baca5eb938ca1bf0547f48b0720d7de89bcce7cbbad218196a5fdf58c3b1`（4,659,778 字节）；native-libs `75d43baecde496ff51d4a5f55f06ae425bc99b82056b00af13fee0dbf927e1de`（19,357,398 字节，内容不变重打包）；SHA256SUMS `692b84a4f1368abe855f9f9edaeb78e3143695ef4572edb210df3247ff9f9f69`（701 字节）。
+   - `update-manifest.json`（v0.2.10 → v0.2.11）：58,297 字节，426 块（353 块复用），复用 165,826,732 字节，网络下载 117,901,688 字节（约 112.44 MiB，73 个 Range 请求，单次 Range 上限 4 MiB），manifest sha256 `f46f513e73a5d49ff45d543df06dc881355a48f101c5c5ffcf56d06ee3ab4311`。初版清单将 117.9 MB 连续差异合并为单个 115.8 MB Range，MatePad Mini 境内镜像更新在第 392/399 块 `Operation timeout`；生成器新增 `--max-range`（默认 4 MiB）后重新生成并替换 Release 清单，更新器无需改动。
+   - 资产：payload `1aee321466a53de0943870dc33eeb0323c7ac53765377e1f64c2674c2816efc6`；种子 `d841baca5eb938ca1bf0547f48b0720d7de89bcce7cbbad218196a5fdf58c3b1`（4,659,778 字节）；native-libs `75d43baecde496ff51d4a5f55f06ae425bc99b82056b00af13fee0dbf927e1de`（19,357,398 字节，内容不变重打包）；SHA256SUMS `08700e11cebd1017d9a42d8bf2872e36bb2cfc8667245bb09d10210c2b6b8198`（701 字节）。
 
 ## v0.2.10 更新内容（2026-12-27）
 
@@ -220,7 +220,7 @@ v0.2.0 新增以下能力：
 |---|---|
 | `dsh-ohos-v0.2.11-unsigned.hap.unsigned` | 未签名的应用包（281,945,212 字节）。用 DevEco Studio 自动签名前改名为 `.hap`；保留 `.hap.unsigned` 后缀是为了让旧更新器跳过它而优先选择 signed-debug 包，见下文 |
 | `dsh-ohos-v0.2.11-signed-debug.hap` | 作者调试 Profile 签名的应用包（283,728,420 字节，包含 MatePad Mini / MatePad Air / 模拟器登记设备）；可用于作者设备与已登记模拟器直接安装，也是应用内更新安装包；其他设备请使用未签名包自行签名 |
-| `update-manifest.json` | v0.2.10 → v0.2.11 增量更新清单（55,059 字节，399 个块，46 个下载 Range，网络 117,901,688 字节约 112.44 MiB）；应用读取 Release 中的该清单后按块复用设备内 `entry.hap`（`from` 复用 165,826,732 字节）或 Range 下载差异内容；manifest sha256 `bc3552f888d518ae3aa930dc696bab59b3bd26556bfeadd348c27e6b2f5c67b3` |
+| `update-manifest.json` | v0.2.10 → v0.2.11 增量更新清单（58,297 字节，426 个块，73 个下载 Range，单次上限 4 MiB，网络 117,901,688 字节约 112.44 MiB）；应用读取 Release 中的该清单后按块复用设备内 `entry.hap`（`from` 复用 165,826,732 字节）或 Range 下载差异内容；manifest sha256 `f46f513e73a5d49ff45d543df06dc881355a48f101c5c5ffcf56d06ee3ab4311` |
 | `dsh-payload-0.4.0-rc.2-ohos-arm64.tar.gz` | 裁剪并打好 OHOS 补丁的 dsh 负载（110,755,968 字节，43,291 个文件）；保存为 `entry/src/main/resources/resfile/dsh/dsh-payload.tar.gz` |
 | `dsh-native-libs-v0.2.11-arm64.tar.gz` | `entry/libs/arm64-v8a/` 的 59 个原生库（sharp/libvips 等，解压到该目录；内容与 v0.2.4–v0.2.10 相同，按 v0.2.11 重打包） |
 | `dsh-user-seed-v0.2.11.tar.gz` | 干净用户种子（空 `.credentials.yaml`、3 个随包插件、`tablet-self` 技能、兼容 `0.3.0-rc.4` / `0.4.0-alpha.1` / `0.4.0-rc.1` / `0.4.0-rc.2` 的 `compatibility.json`）；保存为 `entry/src/main/resources/resfile/dsh-user.tar.gz` |

@@ -20,9 +20,11 @@
 ### 说明
 
 - signed `dsh-ohos-v0.2.11-signed-debug.hap` 283,728,420 字节（sha256 `15ca4b8eeec6ec9e4adfac551cef574053a0068b4fb9bd9fdb7972b971ab0d46`）；unsigned 281,945,212 字节（sha256 `62020dd10b75fd9a078a687daf2cb2699039d4bbfec9503bd1334b11c98aa628`）。
-- `update-manifest.json`（v0.2.10 → v0.2.11）：55,059 字节，399 块（353 块复用），复用 165,826,732 字节，网络 117,901,688 字节（约 112.44 MiB，46 个 Range 请求），manifest sha256 `bc3552f888d518ae3aa930dc696bab59b3bd26556bfeadd348c27e6b2f5c67b3`。
+- `update-manifest.json`（v0.2.10 → v0.2.11）：58,297 字节，426 块（353 块复用），复用 165,826,732 字节，网络 117,901,688 字节（约 112.44 MiB，73 个 Range 请求，单次 Range 上限 4 MiB），manifest sha256 `f46f513e73a5d49ff45d543df06dc881355a48f101c5c5ffcf56d06ee3ab4311`。
 - 新 payload 资产 `dsh-payload-0.4.0-rc.2-ohos-arm64.tar.gz` 110,755,968 字节（sha256 `1aee321466a53de0943870dc33eeb0323c7ac53765377e1f64c2674c2816efc6`）；新种子 `dsh-user-seed-v0.2.11.tar.gz` 4,659,778 字节（sha256 `d841baca5eb938ca1bf0547f48b0720d7de89bcce7cbbad218196a5fdf58c3b1`）；native-libs 重打包 19,357,398 字节（sha256 `75d43baecde496ff51d4a5f55f06ae425bc99b82056b00af13fee0dbf927e1de`）；opencode 包沿用 0.7.4（sha256 `68b792377abe0d8bd1fbfa25bdd14476c8fde5e0b4315a4c992b65eacebd0b89`）。
-- Release 为 8 个资产（含 SHA256SUMS 701 字节，sha256 `692b84a4f1368abe855f9f9edaeb78e3143695ef4572edb210df3247ff9f9f69`）。
+- Release 为 8 个资产（含 SHA256SUMS 701 字节，sha256 `08700e11cebd1017d9a42d8bf2872e36bb2cfc8667245bb09d10210c2b6b8198`）。
+
+- **清单超时修复（2026-12-29 晚）**：Release 初版清单将 117.9 MB 连续差异合并为单个 115.8 MB Range，MatePad Mini 用境内镜像更新到第 392/399 块时报 `Operation timeout`；`tools/make-update-manifest.py` 新增 `--max-range`（默认 4 MiB）限制合并后的单次下载长度，重新生成清单（426 块 / 73 个 Range）并替换 Release 的 `update-manifest.json` 与 `SHA256SUMS`；更新器代码无需修改。
 
 ## v0.2.10（2026-12-27）
 
