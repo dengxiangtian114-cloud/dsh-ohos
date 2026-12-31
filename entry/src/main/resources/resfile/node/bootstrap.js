@@ -34,6 +34,7 @@ function progress(step, detail) {
 async function runCore() {
   progress('加载 DSH 核心模块', '加载 lib/bin.js，准备启动 Web 服务');
   log('core worker thread', threadId, 'up', process.version, 'cwd=', process.cwd());
+  process.env.DSH_OHOS_PTC_WORKER = '1';
   process.argv = [process.execPath, ENTRY, '--profile', 'web', '--port', PORT, '--host', '127.0.0.1', '--no-open'];
   log('starting', process.argv.slice(1).join(' '));
   const mod = await import(pathToFileURL(ENTRY).href);
@@ -320,6 +321,163 @@ function patchAttachmentOhos() {
     }
   } catch (e) {
     log('attachment patch failed', e && e.message);
+  }
+}
+
+function patchPtcRuntimeOhos() {
+  const base = path.join(ROOT, 'node_modules', '@deepseek-ai', 'dsh-ptc-runtime-node', 'lib');
+  const idxPath = path.join(base, 'index.js');
+  const procPath = path.join(base, 'process.js');
+  try {
+    if (!fs.existsSync(idxPath) || !fs.existsSync(procPath)) return;
+    let idx = fs.readFileSync(idxPath, 'utf8');
+    let proc = fs.readFileSync(procPath, 'utf8');
+    if (idx.indexOf('OHOS_PTC_WORKER_PATCH') === -1) {
+      const imp = 'import { createBirpc } from "birpc";\n';
+      if (idx.indexOf(imp) === -1) { log('ptc runtime patch: index import anchor not found'); return; }
+      const parentHelper = `import { Worker as __OhosPtcWorker } from "node:worker_threads";
+import { EventEmitter as __OhosPtcEventEmitter } from "node:events";
+// OHOS_PTC_WORKER_PATCH: OpenHarmony app sandboxes cannot spawn /system/bin/appspawn.
+// Run the PTC private Node worker in a worker_threads thread so the default agent
+// mode (run_code and its tool bindings) works without native child processes.
+class __OhosPtcControl extends __OhosPtcEventEmitter {
+	constructor(worker) {
+		super();
+		this.worker = worker;
+		this.writableLength = 0;
+		this.closed = false;
+		worker.on("message", (msg) => {
+			if (!msg || msg.__ohosPtc !== 1 || this.closed) return;
+			if (msg.kind === "data") this.emit("data", Buffer.from(msg.data));
+			else if (msg.kind === "close") {
+				this.closed = true;
+				this.emit("end");
+				this.emit("close");
+			}
+		});
+		worker.once("exit", () => {
+			if (!this.closed) {
+				this.closed = true;
+				this.emit("end");
+				this.emit("close");
+			}
+		});
+	}
+	write(chunk) {
+		if (this.closed) return false;
+		const data = typeof chunk === "string" ? Buffer.from(chunk) : Buffer.from(chunk);
+		this.worker.postMessage({ __ohosPtc: 1, kind: "data", data });
+		return true;
+	}
+	destroy() {
+		if (this.closed) return;
+		this.closed = true;
+		try { this.worker.postMessage({ __ohosPtc: 1, kind: "close" }); } catch (e) {}
+		this.emit("close");
+	}
+}
+function __ohosCreatePtcWorkerHandle(cwd, config) {
+	const worker = new __OhosPtcWorker(new URL("./process.js", import.meta.url), {
+		workerData: { cwd, maxMessageBytes: config.maxMessageBytes },
+		stdout: true,
+		stderr: true,
+		resourceLimits: { maxOldGenerationSizeMb: config.maxOldGenerationSizeMb }
+	});
+	const control = new __OhosPtcControl(worker);
+	let exited = false;
+	const done = new Promise((resolve, reject) => {
+		worker.once("error", (error) => { reject(error); });
+		worker.once("exit", (code, signal) => {
+			exited = true;
+			resolve({ exitCode: code, signal: signal || null });
+		});
+	});
+	return {
+		control,
+		stdout: worker.stdout,
+		stderr: worker.stderr,
+		done,
+		waitForExit: () => done.then(() => undefined, () => undefined),
+		terminate() {
+			if (exited) return;
+			try { control.destroy(); } catch (e) {}
+			worker.terminate().catch(() => {});
+		}
+	};
+}
+`;
+      idx = idx.replace(imp, imp + parentHelper);
+      const startMarker = '\tasync start(cwd) {\n';
+      const start = idx.indexOf(startMarker);
+      const assignMarker = '\t\tthis.handle = handle;\n';
+      const assignEnd = start >= 0 ? idx.indexOf(assignMarker, start + startMarker.length) : -1;
+      if (start === -1 || assignEnd === -1) { log('ptc runtime patch: start anchors not found'); return; }
+      const bodyStart = start + startMarker.length;
+      let inner = idx.slice(bodyStart, assignEnd);
+      const spawnNeedle = '\t\tconst handle = this.ctx.subprocess.spawn(';
+      if (inner.indexOf(spawnNeedle) === -1) { log('ptc runtime patch: spawn anchor not found'); return; }
+      inner = inner.replace(spawnNeedle, '\t\t\thandle = this.ctx.subprocess.spawn(');
+      const newStart = '\tasync start(cwd) {\n\t\tlet handle;\n\t\tif (process.env.DSH_OHOS_PTC_WORKER === "1") {\n\t\t\thandle = __ohosCreatePtcWorkerHandle(cwd, this.config);\n\t\t} else {\n' + inner + '\t\t}\n\t\tthis.handle = handle;\n';
+      idx = idx.slice(0, start) + newStart + idx.slice(assignEnd + assignMarker.length);
+      fs.writeFileSync(idxPath, idx);
+      log('ptc runtime parent patch applied');
+    }
+    if (proc.indexOf('OHOS_PTC_WORKER_PATCH') === -1) {
+      const imp = 'import { registerHooks, syncBuiltinESMExports } from "node:module";\n';
+      const bottom = 'runNodeMain(openInheritedControlChannel(), Number(process.argv[2]), process);\n//#endregion\nexport {};\n';
+      if (proc.indexOf(imp) === -1 || proc.indexOf(bottom) === -1) { log('ptc runtime patch: process anchors not found'); return; }
+      proc = proc.replace(imp, 'import { parentPort as __ohosParentPort, workerData as __ohosWorkerData } from "node:worker_threads";\nimport { EventEmitter as __ohosEventEmitter } from "node:events";\n// OHOS_PTC_WORKER_PATCH\n' + imp);
+      const workerHelper = `function __ohosOpenWorkerControl() {
+	const stream = new __ohosEventEmitter();
+	stream.writableLength = 0;
+	let closed = false;
+	stream.write = (chunk) => {
+		if (closed) return false;
+		const data = typeof chunk === "string" ? Buffer$1.from(chunk) : Buffer$1.from(chunk);
+		__ohosParentPort.postMessage({ __ohosPtc: 1, kind: "data", data });
+		return true;
+	};
+	stream.destroy = () => {
+		if (closed) return;
+		closed = true;
+		try { __ohosParentPort.postMessage({ __ohosPtc: 1, kind: "close" }); } catch (e) {}
+		stream.emit("close");
+	};
+	__ohosParentPort.on("message", (msg) => {
+		if (!msg || msg.__ohosPtc !== 1 || closed) return;
+		if (msg.kind === "data") stream.emit("data", Buffer$1.from(msg.data));
+		else if (msg.kind === "close") {
+			closed = true;
+			stream.emit("end");
+			stream.emit("close");
+		}
+	});
+	return stream;
+}
+if (__ohosParentPort) {
+	process.env.DSH_OHOS_PTC_WORKER = "1";
+	const __ohosCwd = { value: __ohosWorkerData?.cwd || process.cwd() };
+	process.chdir = (dir) => { __ohosCwd.value = resolve(__ohosCwd.value, String(dir)); };
+	process.cwd = () => __ohosCwd.value;
+	try {
+		await runNodeMain(__ohosOpenWorkerControl(), Number(__ohosWorkerData?.maxMessageBytes ?? process.argv[2]), process);
+	} catch (error) {
+		console.error(error);
+	} finally {
+		try { __ohosParentPort.close(); } catch (e) {}
+	}
+} else {
+	runNodeMain(openInheritedControlChannel(), Number(process.argv[2]), process);
+}
+//#endregion
+export {};
+`;
+      proc = proc.replace(bottom, workerHelper);
+      fs.writeFileSync(procPath, proc);
+      log('ptc runtime worker patch applied');
+    }
+  } catch (e) {
+    log('ptc runtime patch failed', e && e.message);
   }
 }
 
@@ -839,6 +997,7 @@ function main() {
     patchResourceAddress();
     patchSessionLink();
     patchAttachmentOhos();
+    patchPtcRuntimeOhos();
   } catch (e) {
     log('patch step failed', e && e.message);
   }

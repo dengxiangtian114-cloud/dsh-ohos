@@ -1,5 +1,25 @@
 # Changelog
 
+## v0.2.13（2026-12-31）
+
+应用版本：`versionName: 0.2.13`，`versionCode: 1000015`（可从 `0.2.12 / 1000014` 及更早版本覆盖升级；内置 DSH 仍为 `@deepseek-ai/dsh@0.4.1-alpha.1`，payload 与种子沿用 v0.2.12）。
+
+### 修复
+
+- **修复 DSH 0.4.1-alpha.1 默认「智能体模式」PTC 工具全部不可用**
+  - 现象：MatePad Mini 升级 v0.2.12 后，所有会话工具报 `worker-exit: subprocess-local: command "/system/bin/appspawn" is not an executable file`；默认「智能体模式」的 `run_code` 以及挂在其内的 web search、web fetch、bash 等工具全部失败。
+  - 根因：默认「智能体模式」映射到 `ptc` preset，`@deepseek-ai/dsh-ptc-runtime-node` 启动私有 Node worker 时默认取 `process.execPath`。鸿蒙 libnode 的 `process.execPath` 是 `/system/bin/appspawn`，应用沙箱不能执行它（`spawnSync('/system/bin/sh')` 同样长期报 EACCES），因此 PTC worker 无法启动。
+  - 修复：`entry/src/main/resources/resfile/node/bootstrap.js` 新增幂等 `patchPtcRuntimeOhos()`：启动核心前对 payload 内的 `@deepseek-ai/dsh-ptc-runtime-node/lib/{index,process}.js` 打标替换。在 `DSH_OHOS_PTC_WORKER=1` 时，父进程改用 `node:worker_threads` 的 `Worker` 拉起 PTC `process.js`，控制流、stdout/stderr 与退出状态改走 `parentPort`/`postMessage`；worker 内用本地目录状态覆盖 `process.chdir`/`process.cwd`（worker_threads 不支持原生 chdir）。`runCore()` 设置 `DSH_OHOS_PTC_WORKER=1`，此后 PTC 不再派生外部子进程，payload 本身无需重新打包。
+  - 验证：host Node 26 上用真实 `NodePtcRuntime` + `DSH_OHOS_PTC_WORKER=1` 执行 `inspect("hello-from-ohos-ptc", 2 + 3)`，输出 `hello-from-ohos-ptc 5`；用 `stateOwner` 连续两次运行验证 `globalThis.keep` 保留（`retained 42`），binding 调用与 `release` 正常。
+  - 模拟器验证（HarmonyOS 7.0.1，API 26，arm64）：覆盖安装 v0.2.13/1000015 后，`node.log` 记录 `ptc runtime parent patch applied`、`ptc runtime worker patch applied`、`core worker thread 1 up v26.13.0`、`dsh web`、`runCli settled`；设置页显示 `dsh-ohos v0.2.13` / 当前版本 `v0.2.13`（`shot-20261231-142839.jpeg`），`bm dump` applicationInfo `versionCode 1000015` / `versionName 0.2.13`。模拟器数据为空凭据，停在「开始使用」，未能在模拟器内驱动真实模型调用 `run_code`；MatePad Mini 已安装同一测试构建并确认补丁日志，模型调用回归受设备离线中断，需复连后补测。
+  - 说明：此补丁只解决 PTC 的 `worker_threads` 托管执行；不绕过应用沙箱对 `exec` 的限制，直接子进程工具（如 `bash`）仍不可用。
+
+### 说明
+
+- signed `dsh-ohos-v0.2.13-signed-debug.hap` 284,158,553 字节（sha256 `2494c4617ca6701ee16e0ea9ca19ed5db91fc29f3e3646ad1622e7a7ad7cbdfc`）；unsigned 282,376,507 字节（sha256 `3adab156459833840b2d55bf65a98476eaafdc3679c5e229bd7cb807d0d61ea7`）。
+- `update-manifest.json`（v0.2.12 → v0.2.13）：72,878 字节，525 块（477 块带 `from`），复用 281,638,274 字节，网络 2,520,279 字节（约 2.40 MiB，48 个 Range 请求，单次上限 4 MiB），manifest sha256 `e52e1b8b5b1d8c1d34e5f0117844620e8819dfcee2c2f2b1e173393538ea7635`。
+- 资产沿用 v0.2.12 的 payload `dsh-payload-0.4.1-alpha.1-ohos-arm64.tar.gz`（111,180,768 字节，sha256 `1d6f989de8529422d6ff924f850eaef1e296aa7ba8209c0de61e641d45b779d2`）；native-libs 改名重打包（19,357,398 字节，sha256 `342975e26ad4a8e435c82caed23ba010756c9121fe36d68aa3db9766cd01d48d`）；种子 `dsh-user-seed-v0.2.13.tar.gz`（4,659,776 字节，sha256 `b8b4994c3ece5af83cc18b8a4bbda7a56cb9c70ad7e777a91552bd065f469585`）；opencode 包沿用 0.7.4（sha256 `68b792377abe0d8bd1fbfa25bdd14476c8fde5e0b4315a4c992b65eacebd0b89`）。Release 8 资产含 `SHA256SUMS`（704 字节，sha256 `7ba87951d42e41191b62d884f7cfc79e8db8dd660cce2312bb023ef162a0fb57`）。
+
 ## v0.2.12（2026-12-29）
 
 应用版本：`versionName: 0.2.12`，`versionCode: 1000014`（可从 `0.2.11 / 1000013` 及更早版本覆盖升级）。

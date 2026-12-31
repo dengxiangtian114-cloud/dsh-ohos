@@ -1,16 +1,16 @@
 # dsh-ohos
 
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/release-v0.2.12-blue.svg)](https://github.com/dengxiangtian114-cloud/dsh-ohos/releases/tag/v0.2.12)
+[![Release](https://img.shields.io/badge/release-v0.2.13-blue.svg)](https://github.com/dengxiangtian114-cloud/dsh-ohos/releases/tag/v0.2.13)
 
 > 接手开发/发版请先读 [HANDOVER.md](HANDOVER.md)（现状、架构、构建签名、发布流程、设备实测、已知限制与待办）。
 
 把 [DeepSeek Harness (dsh)](https://github.com/deepseek-ai/dsh) 装进 HarmonyOS / OpenHarmony 设备的 ArkTS 外壳：
 应用内嵌 libnode 运行 `dsh web`，用 ArkWeb 呈现界面，并提供 Agents Anywhere 面板、终端、设备内自调试（8787）、后台画中画状态浮窗，以及设置页里的手动应用更新。
 
-- **应用版本**：当前源码树 v0.2.12（`versionName: 0.2.12`，`versionCode: 1000014`，可从 v0.2.11/1000013 及更早版本覆盖升级）
+- **应用版本**：当前源码树 v0.2.13（`versionName: 0.2.13`，`versionCode: 1000015`，可从 v0.2.12/1000014 及更早版本覆盖升级）
 - **内置 dsh**：`@deepseek-ai/dsh@0.4.1-alpha.1`（随 Release 的 payload 包提供；alpha 预发布分支）
-- **目标系统**：HarmonyOS / OpenHarmony API 26（arm64）。外壳已在 `OpenHarmony 7.0.0.130` 平板与 `OpenHarmony 7.0.0.111` 手机上运行；v0.2.0 在 HarmonyOS 7.0.1 模拟器与 MatePad Mini 真机完成验证，v0.2.1、v0.2.2 在 HarmonyOS 7.0.1 模拟器完成回归；v0.2.3、v0.2.4 在 MatePad Mini 真机完成 DSH 0.3.0 旧配置迁移、插件升级与模型插件安装验证；v0.2.5 在 HarmonyOS 7.0.1 模拟器（API 26）完成 DSH 0.4.0-alpha.1 升级与设置「启动默认」开关验证；v0.2.6 在模拟器完成增量更新（资源比对/分块下载/停止继续删除）、原生 hdc 文件写入与设置界面修复验证；v0.2.7 在模拟器完成旧 0.3.0 预设迁移、新建会话恢复与输入框稳定性验证；v0.2.8 在模拟器完成真机更新报错（`code:9568320 no signature file`）对应的写入加固验证（串行原生文件帧、带哨兵的 base64 回退、远端 SHA-256 核对后再 `bm install`）；v0.2.9 在 MatePad Mini 真机定位并修复 `fs.readSync` 偏移导致的上传损坏（283 MB 原生上传约 2.2 秒、远端 SHA-256 一致），完成 v0.2.8 覆盖安装、旧会话恢复与自定义源 mock 更新 E2E 验证；v0.2.10 在 HarmonyOS 7.0.1 模拟器（API 26）完成内置 DSH 0.4.0-rc.1 升级、全新数据解包、启动进度白屏、后台画中画核心三态及核心关闭三态验证；v0.2.11 在 HarmonyOS 7.0.1 模拟器（API 26）完成内置 DSH 0.4.0-rc.2 覆盖升级、全新数据启动、设置版本与插件加载验证；v0.2.12 在 HarmonyOS 7.0.1 模拟器（API 26）完成内置 DSH 0.4.1-alpha.1 覆盖升级、全新数据启动与运行时补丁验证（见下方更新内容）。
+- **目标系统**：HarmonyOS / OpenHarmony API 26（arm64）。外壳已在 `OpenHarmony 7.0.0.130` 平板与 `OpenHarmony 7.0.0.111` 手机上运行；v0.2.0 在 HarmonyOS 7.0.1 模拟器与 MatePad Mini 真机完成验证，v0.2.1、v0.2.2 在 HarmonyOS 7.0.1 模拟器完成回归；v0.2.3、v0.2.4 在 MatePad Mini 真机完成 DSH 0.3.0 旧配置迁移、插件升级与模型插件安装验证；v0.2.5 在 HarmonyOS 7.0.1 模拟器（API 26）完成 DSH 0.4.0-alpha.1 升级与设置「启动默认」开关验证；v0.2.6 在模拟器完成增量更新（资源比对/分块下载/停止继续删除）、原生 hdc 文件写入与设置界面修复验证；v0.2.7 在模拟器完成旧 0.3.0 预设迁移、新建会话恢复与输入框稳定性验证；v0.2.8 在模拟器完成真机更新报错（`code:9568320 no signature file`）对应的写入加固验证（串行原生文件帧、带哨兵的 base64 回退、远端 SHA-256 核对后再 `bm install`）；v0.2.9 在 MatePad Mini 真机定位并修复 `fs.readSync` 偏移导致的上传损坏（283 MB 原生上传约 2.2 秒、远端 SHA-256 一致），完成 v0.2.8 覆盖安装、旧会话恢复与自定义源 mock 更新 E2E 验证；v0.2.10 在 HarmonyOS 7.0.1 模拟器（API 26）完成内置 DSH 0.4.0-rc.1 升级、全新数据解包、启动进度白屏、后台画中画核心三态及核心关闭三态验证；v0.2.11 在 HarmonyOS 7.0.1 模拟器（API 26）完成内置 DSH 0.4.0-rc.2 覆盖升级、全新数据启动、设置版本与插件加载验证；v0.2.12 在 HarmonyOS 7.0.1 模拟器（API 26）完成内置 DSH 0.4.1-alpha.1 覆盖升级、全新数据启动与运行时补丁验证（见下方更新内容）。v0.2.13 在 HarmonyOS 7.0.1 模拟器（API 26）完成覆盖安装与 PTC 运行时补丁验证，并在 host Node 26 上以真实 NodePtcRuntime 验证 PTC 工作线程执行与状态保留（见下方更新内容）。
 - **应用包名**：`com.xiang.matepadshell`（可在 `AppScope/app.json5` 修改）
 - **许可证**：MIT + No Claude License (MITNC-1.0)，见 [LICENSE](LICENSE)
 
@@ -29,6 +29,18 @@
 5. **已知限制**：应用沙箱禁止 `exec`，DSH 内置 `bash` 工具不可用；需要命令时使用应用内 Terminal 或 8787 自调试通道。
 
 > 上游 dsh 本身支持 Linux / macOS / Windows 的 Node 环境；本项目交付的是 HarmonyOS 客户端，以上为实际测试范围。
+
+## v0.2.13 更新内容（2026-12-31）
+
+1. **修复 DSH 0.4.1-alpha.1 默认「智能体模式」PTC 工具全部不可用**
+   - 现象：MatePad Mini 升级 v0.2.12 后，DSH 会话的工具调用均报 `worker-exit: subprocess-local: command "/system/bin/appspawn" is not an executable file`，默认「智能体模式」里的 `run_code` 以及绑定在其中的 web search、web fetch、bash 等工具全部失效。
+   - 根因：DSH 0.4.1-alpha.1 的默认「智能体模式」映射到 `ptc` preset，`@deepseek-ai/dsh-ptc-runtime-node` 启动私有 Node worker 时默认取 `process.execPath`；鸿蒙 libnode 的 `process.execPath` 为 `/system/bin/appspawn`。应用沙箱不能执行 appspawn（`spawnSync('/system/bin/sh')` 同样报 EACCES），PTC worker 因此无法启动。
+   - 修复：`entry/src/main/resources/resfile/node/bootstrap.js` 新增幂等的 `patchPtcRuntimeOhos()`。在 `DSH_OHOS_PTC_WORKER=1` 时，父进程用 `node:worker_threads` 的 `Worker` 启动 PTC `process.js`，以 `parentPort`/`postMessage` 传输私有控制流、stdout/stderr 与退出状态；worker 内用本地目录状态覆盖 `process.chdir`/`process.cwd`（worker_threads 不支持原生 chdir）。`runCore()` 设置 `DSH_OHOS_PTC_WORKER=1`，不再依赖子进程或可执行文件；第三方 payload 无需修改。
+   - 验证：host Node 26 下用真实 `NodePtcRuntime` 与 `DSH_OHOS_PTC_WORKER=1` 执行 `inspect("hello-from-ohos-ptc", 2 + 3)`，输出 `hello-from-ohos-ptc 5`；用 `stateOwner` 连续两次运行验证 `globalThis.keep` 保留（`retained 42`），binding 调用与 `release` 正常。HarmonyOS 7.0.1 模拟器（API 26）覆盖安装 v0.2.13/1000015 后，`node.log` 记录 `ptc runtime parent patch applied`、`ptc runtime worker patch applied`、`core worker thread 1 up v26.13.0`、`dsh web`、`runCli settled`，设置页显示 `dsh-ohos v0.2.13` / 当前版本 `v0.2.13`（`shot-20261231-142839.jpeg`）。
+2. **构建与清单**
+   - signed `dsh-ohos-v0.2.13-signed-debug.hap` 284,158,553 字节（sha256 `2494c4617ca6701ee16e0ea9ca19ed5db91fc29f3e3646ad1622e7a7ad7cbdfc`）；unsigned 282,376,507 字节（sha256 `3adab156459833840b2d55bf65a98476eaafdc3679c5e229bd7cb807d0d61ea7`）。
+   - `update-manifest.json`（v0.2.12 → v0.2.13）：72,878 字节，525 块（477 块带 `from` 复用），复用 281,638,274 字节，网络下载 2,520,279 字节（约 2.40 MiB，48 个 Range 请求，单次上限 4 MiB），manifest sha256 `e52e1b8b5b1d8c1d34e5f0117844620e8819dfcee2c2f2b1e173393538ea7635`。
+   - 资产：payload 沿用 `dsh-payload-0.4.1-alpha.1-ohos-arm64.tar.gz`（111,180,768 字节，sha256 `1d6f989de8529422d6ff924f850eaef1e296aa7ba8209c0de61e641d45b779d2`）；native-libs `342975e26ad4a8e435c82caed23ba010756c9121fe36d68aa3db9766cd01d48d`（19,357,398 字节，改名重打包）；种子 `b8b4994c3ece5af83cc18b8a4bbda7a56cb9c70ad7e777a91552bd065f469585`（4,659,776 字节）；SHA256SUMS `7ba87951d42e41191b62d884f7cfc79e8db8dd660cce2312bb023ef162a0fb57`（704 字节）。
 
 ## v0.2.12 更新内容（2026-12-29）
 
@@ -228,20 +240,20 @@ v0.2.0 新增以下能力：
    - 模拟器实测：0.2.0 设置页的 GitHub 直连、境内镜像检测均正常（v0.1.0 < 0.2.0）；自定义源夹具的 v0.2.1 由检测→安装→重启后显示 v0.2.1，`market-probe`、`model-probe` 仍 active，`.credentials.yaml` 保留（2493 B，重启后由 DSH 正常更新）。可重复夹具在 `tools/update-fixture/`。
    - 真机实测：MatePad Mini（OpenHarmony 7.0.0.130）从 `1.0.0/1000000` 覆盖安装到 `0.2.0/1000001`，会话与配置保留；设置页正常打开并显示 `dsh-ohos v0.2.0`。
 
-## Release 资产（v0.2.12）
+## Release 资产（v0.2.13）
 
-源码仓库不存放大二进制；以下文件发布在 [Releases](https://github.com/dengxiangtian114-cloud/dsh-ohos/releases/tag/v0.2.12)：
+源码仓库不存放大二进制；以下文件发布在 [Releases](https://github.com/dengxiangtian114-cloud/dsh-ohos/releases/tag/v0.2.13)：
 
 | 资产 | 用途 |
 |---|---|
-| `dsh-ohos-v0.2.12-unsigned.hap.unsigned` | 未签名的应用包（282,370,010 字节）。用 DevEco Studio 自动签名前改名为 `.hap`；保留 `.hap.unsigned` 后缀是为了让旧更新器跳过它而优先选择 signed-debug 包，见下文 |
-| `dsh-ohos-v0.2.12-signed-debug.hap` | 作者调试 Profile 签名的应用包（284,154,395 字节，包含 MatePad Mini / MatePad Air / 模拟器登记设备）；可用于作者设备与已登记模拟器直接安装，也是应用内更新安装包；其他设备请使用未签名包自行签名 |
-| `update-manifest.json` | v0.2.11 → v0.2.12 增量更新清单（58,580 字节，428 个块，73 个下载 Range，单次上限 4 MiB，网络 118,336,631 字节约 112.85 MiB）；应用读取 Release 中的该清单后按块复用设备内 `entry.hap`（`from` 复用 165,817,764 字节）或 Range 下载差异内容；manifest sha256 `e6c1a91fb9782e56b9bb5b190677f0ac266bdddf7f5576dabf2cedee7f1adb07` |
+| `dsh-ohos-v0.2.13-unsigned.hap.unsigned` | 未签名的应用包（282,376,507 字节，sha256 `3adab156459833840b2d55bf65a98476eaafdc3679c5e229bd7cb807d0d61ea7`）。用 DevEco Studio 自动签名前改名为 `.hap`；保留 `.hap.unsigned` 后缀是为了让旧更新器跳过它而优先选择 signed-debug 包，见下文 |
+| `dsh-ohos-v0.2.13-signed-debug.hap` | 作者调试 Profile 签名的应用包（284,158,553 字节，sha256 `2494c4617ca6701ee16e0ea9ca19ed5db91fc29f3e3646ad1622e7a7ad7cbdfc`，包含 MatePad Mini / MatePad Air / 模拟器登记设备）；可用于作者设备与已登记模拟器直接安装，也是应用内更新安装包；其他设备请使用未签名包自行签名 |
+| `update-manifest.json` | v0.2.12 → v0.2.13 增量更新清单（72,878 字节，525 个块，477 块带 `from` 复用，48 个下载 Range，单次上限 4 MiB，网络 2,520,279 字节约 2.40 MiB）；应用读取 Release 中的该清单后按块复用设备内 `entry.hap`（`from` 复用 281,638,274 字节）或 Range 下载差异内容；manifest sha256 `e52e1b8b5b1d8c1d34e5f0117844620e8819dfcee2c2f2b1e173393538ea7635` |
 | `dsh-payload-0.4.1-alpha.1-ohos-arm64.tar.gz` | 裁剪并打好 OHOS 补丁的 dsh 负载（111,180,768 字节，43,501 个文件）；保存为 `entry/src/main/resources/resfile/dsh/dsh-payload.tar.gz` |
-| `dsh-native-libs-v0.2.12-arm64.tar.gz` | `entry/libs/arm64-v8a/` 的 59 个原生库（sharp/libvips 等，解压到该目录；内容与 v0.2.4–v0.2.11 相同，按 v0.2.12 重打包） |
-| `dsh-user-seed-v0.2.12.tar.gz` | 干净用户种子（空 `.credentials.yaml`、3 个随包插件、`tablet-self` 技能、兼容 `0.3.0-rc.4` / `0.4.0-alpha.1` / `0.4.0-rc.1` / `0.4.0-rc.2` / `0.4.1-alpha.1` 的 `compatibility.json`）；保存为 `entry/src/main/resources/resfile/dsh-user.tar.gz` |
+| `dsh-native-libs-v0.2.13-arm64.tar.gz` | `entry/libs/arm64-v8a/` 的 59 个原生库（sharp/libvips 等，解压到该目录；内容与 v0.2.4–v0.2.12 相同，按 v0.2.13 重打包；sha256 `342975e26ad4a8e435c82caed23ba010756c9121fe36d68aa3db9766cd01d48d`） |
+| `dsh-user-seed-v0.2.13.tar.gz` | 干净用户种子（空 `.credentials.yaml`、3 个随包插件、`tablet-self` 技能、兼容 `0.3.0-rc.4` / `0.4.0-alpha.1` / `0.4.0-rc.1` / `0.4.0-rc.2` / `0.4.1-alpha.1` 的 `compatibility.json`）；保存为 `entry/src/main/resources/resfile/dsh-user.tar.gz`；sha256 `b8b4994c3ece5af83cc18b8a4bbda7a56cb9c70ad7e777a91552bd065f469585` |
 | `dsh-opencode-go-0.7.4-ohos-bundle.tgz` | 可选的 OpenCode Go 模型插件离线包（含 `undici` / `@opencode/ai` / `photon-node` 等直接与传递依赖）；插件页「添加插件」填入可访问的 tarball URL 或设备路径即可安装，安装后启用并重启生效（沿用 v0.2.4 资产） |
-| `SHA256SUMS` | 上述资产的 SHA-256 校验和（704 字节） |
+| `SHA256SUMS` | 上述资产的 SHA-256 校验和（704 字节，sha256 `7ba87951d42e41191b62d884f7cfc79e8db8dd660cce2312bb023ef162a0fb57`） |
 
 GitHub 会自动附带两个源码压缩包（zip / tar.gz）。
 
@@ -258,17 +270,17 @@ GitHub 会自动附带两个源码压缩包（zip / tar.gz）。
    ```
 3. 从 Release 下载二进制资产并放到工程对应位置：
    ```bash
-   V=v0.2.12
+   V=v0.2.13
    BASE=https://github.com/dengxiangtian114-cloud/dsh-ohos/releases/download/$V
    curl -LO $BASE/dsh-payload-0.4.1-alpha.1-ohos-arm64.tar.gz
-   curl -LO $BASE/dsh-native-libs-v0.2.12-arm64.tar.gz
-   curl -LO $BASE/dsh-user-seed-v0.2.12.tar.gz
+   curl -LO $BASE/dsh-native-libs-v0.2.13-arm64.tar.gz
+   curl -LO $BASE/dsh-user-seed-v0.2.13.tar.gz
    curl -LO $BASE/SHA256SUMS
    shasum -a 256 -c SHA256SUMS 2>/dev/null || sha256sum -c SHA256SUMS
    cp dsh-payload-0.4.1-alpha.1-ohos-arm64.tar.gz entry/src/main/resources/resfile/dsh/dsh-payload.tar.gz
-   cp dsh-user-seed-v0.2.12.tar.gz entry/src/main/resources/resfile/dsh-user.tar.gz
+   cp dsh-user-seed-v0.2.13.tar.gz entry/src/main/resources/resfile/dsh-user.tar.gz
    mkdir -p entry/libs/arm64-v8a
-   tar -xzf dsh-native-libs-v0.2.12-arm64.tar.gz -C entry/libs/arm64-v8a
+   tar -xzf dsh-native-libs-v0.2.13-arm64.tar.gz -C entry/libs/arm64-v8a
    ```
 4. 构建并签名（在 DevEco Studio 中）：打开工程 → `文件 → 项目结构 → 签名配置`，勾选 **自动生成签名文件**（需登录华为开发者账号并连接目标设备/模拟器，自动签名会把设备 UDID 与项目声明的 ACL 写入调试 Profile）→ 确定。
    - 命令行构建（签名由 IDE 配置驱动）：
@@ -285,9 +297,9 @@ GitHub 会自动附带两个源码压缩包（zip / tar.gz）。
 
 ### 方式 B：直接使用未签名 HAP
 
-下载 `dsh-ohos-v0.2.12-unsigned.hap.unsigned` 后改名为 `dsh-ohos-v0.2.12-unsigned.hap`，可在 DevEco Studio 的「项目结构 → 签名配置」中配置签名项目，或把 HAP 放到已配置好签名的工程里执行签名工具。没有签名配置的 HAP 不能直接安装到 HarmonyOS 设备；模拟器在开发者模式下可接受未签名 HAP（本次测试即如此）。
+下载 `dsh-ohos-v0.2.13-unsigned.hap.unsigned` 后改名为 `dsh-ohos-v0.2.13-unsigned.hap`，可在 DevEco Studio 的「项目结构 → 签名配置」中配置签名项目，或把 HAP 放到已配置好签名的工程里执行签名工具。没有签名配置的 HAP 不能直接安装到 HarmonyOS 设备；模拟器在开发者模式下可接受未签名 HAP（本次测试即如此）。
 
-也可直接使用 `dsh-ohos-v0.2.12-signed-debug.hap`（作者调试 Profile，仅适用于已登记设备与对应模拟器）；其他设备安装时会因签名/Profile 不匹配被系统拒绝，需使用未签名包自行签名。
+也可直接使用 `dsh-ohos-v0.2.13-signed-debug.hap`（作者调试 Profile，仅适用于已登记设备与对应模拟器）；其他设备安装时会因签名/Profile 不匹配被系统拒绝，需使用未签名包自行签名。
 
 ## 功能概览
 
@@ -297,6 +309,7 @@ GitHub 会自动附带两个源码压缩包（zip / tar.gz）。
 | Agents Anywhere | WebView 打开 `https://web.agents-anywhere.com/`，仅注入浅色主题；不携带账号密码、自动登录脚本 |
 | Terminal / 自调试 | `entry/src/main/ets/agent/SelfDebug.ets` 在 `127.0.0.1:8787` 提供 `/info` `/shot` `/sh` `/debug` `/log` `/agentstate` 等端点；设备内命令经内部 hdc 通道到 `127.0.0.1:8710` |
 | 核心启停 | `entry/src/main/ets/entryability/EntryAbility.ets` + `resfile/node/bootstrap.js`：worker 启动 `dsh web`，控制口 `127.0.0.1:3999/__core/{status,start,stop}`；启动过程经 `filesDir/.core-progress.json` 向主界面回报当前步骤；启动默认由 `LaunchDefaults.ets` 的 `.pip_default` / `.core_default` 控制，侧栏开关只影响当前会话 |
+| PTC 工具运行时 | `bootstrap.js` 的 `patchPtcRuntimeOhos()` 在 OHOS 上把「智能体模式」/`run_code` 的 PTC worker 从子进程改为 `node:worker_threads`，经 `parentPort` 传输控制流与输出，规避 `/system/bin/appspawn` 不可执行；`DSH_OHOS_PTC_WORKER=1` 时生效，payload 无需修改 |
 | 后台运行 | 退后台申请 `dataTransfer` 连续任务并续期；回前台释放 |
 | 画中画浮窗 | 系统 PiP 小窗显示 DSH 状态（核心已关闭 / 核心正在启动 / 核心已经启动 / 空闲 / 运行中 / 等待审批 / 完成），核心启动完成且未回前台前显示「DSH核心已经启动」；长文案按宽度自动缩字号（最小 96px），状态切换时圆点闪烁提示；回前台自动关闭；不依赖受限悬浮窗权限 |
 | 文件预览 | `bootstrap.js` 的 `patchResourceAddress()` 修复 ArkWeb 对 `dsh-resource:` URL 的解析差异，避免「文件资源服务不可用」 |
@@ -311,7 +324,7 @@ GitHub 会自动附带两个源码压缩包（zip / tar.gz）。
 ## 仓库结构
 
 ```text
-├── AppScope/                              # 应用级配置与图标（v0.2.12）
+├── AppScope/                              # 应用级配置与图标（v0.2.13）
 ├── entry/
 │   ├── libs/arm64-v8a/                    # 原生库（从 Release 资产恢复，不入库）
 │   ├── src/main/ets/                      # ArkTS：Shell、MarkdownReader、LaunchDefaults、EntryAbility、PiP、RPC、HdcClient、Terminal、CuaBridge、UpdateManager
@@ -357,7 +370,7 @@ GitHub 会自动附带两个源码压缩包（zip / tar.gz）。
 
 ## 已知限制
 
-- 应用沙箱内不能 `exec`；DSH `bash` 工具不可用（替代：Terminal / 8787 `/sh` 端点）。
+- 应用沙箱内不能 `exec`；DSH 的直接子进程工具（如 `bash`）仍不可用；默认「智能体模式」的 PTC `run_code` 及绑定工具由 v0.2.13 的 `worker_threads` 补丁支持（不走 appspawn）。
 - 调试签名：预签名只能装在 Profile 登记过 UDID 的设备上；公开分发请用你自己的签名或按上文用 DevEco 自动签名。
 - 需要 JIT：`ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY` 是 V8 JIT 必需的受限 ACL；若缺少或开启「坚盾守护模式」，启动时 V8 会以 `SIGTRAP` / `Check failed: 12 == (*__errno_location()).` 退出。修改 `module.json5` 后必须**重启 DevEco Studio** 再勾选自动签名，才能把该 ACL 写进调试 Profile（详见 `docs/PERMISSIONS.md`）。
 - ArkWeb 的文件预览兼容补丁需在启动日志看到 `resource protocol patch applied`；若缺失会有「文件资源服务不可用」。
@@ -378,7 +391,7 @@ GitHub 会自动附带两个源码压缩包（zip / tar.gz）。
 
 ## 文档
 
-- [CHANGELOG.md](CHANGELOG.md) — 版本更新内容（v0.2.12 / v0.2.11 / v0.2.10 / v0.2.9 / v0.2.8 / v0.2.7 / v0.2.6 / v0.2.5 / v0.2.4 / v0.2.3 / v0.2.2 / v0.2.1 / v0.2.0 / v0.1.0）
+- [CHANGELOG.md](CHANGELOG.md) — 版本更新内容（v0.2.13 / v0.2.12 / v0.2.11 / v0.2.10 / v0.2.9 / v0.2.8 / v0.2.7 / v0.2.6 / v0.2.5 / v0.2.4 / v0.2.3 / v0.2.2 / v0.2.1 / v0.2.0 / v0.1.0）
 - [docs/PLUGINS.md](docs/PLUGINS.md) — 随包插件、最小种子、CUA provider、插件安装 shim 与兼容性
 - [docs/PERMISSIONS.md](docs/PERMISSIONS.md) — 权限、ACL 与 JIT 必需权限
 - [docs/SELF-DEBUG.md](docs/SELF-DEBUG.md) — 设备内自调试、平台补丁与 0.3.0 升级排障
