@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.2.14（2027-01-01）
+
+应用版本：`versionName: 0.2.14`，`versionCode: 1000016`（可从 `0.2.13 / 1000015` 及更早版本覆盖升级；内置 DSH 升级到 `@deepseek-ai/dsh@0.4.1-alpha.2`）。
+
+### 更新
+
+- **内置 DSH 升级到 `@deepseek-ai/dsh@0.4.1-alpha.2`**
+  - npm `dist-tags` 的 `alpha` 指向 `0.4.1-alpha.2`；重新生成 OHOS payload `dsh-payload-0.4.1-alpha.2-ohos-arm64.tar.gz`（111,613,842 字节，解包 43,635 个文件，tar 条目 48,765，sha256 `06725ee26bc894019648326bd44ff894b408090fe26cbc633dfc182c27616353`）。裁剪规则与 OHOS dlopen/JS fallback 等运行时补丁沿用；alpha.2 新增 `@deepseek-ai/dsh-file-lock` 等包。用户种子 `profiles/web/compatibility.json` 增加 `0.4.1-alpha.2` 并同步 `cordis.patch.yml` 注释；空 `.credentials.yaml` 与 v2 合并逻辑保持不变。
+  - 上游 Node engines 仍为 `^24.22.3 || >=26.13.1`，外壳继续使用 libnode 26.13.0。
+- **搜索功能实测（HarmonyOS 7.0.1 模拟器，API 26，DeepSeek-V4.1-Flash High，智能体模式）**
+  - 图片搜索（`web_search` `type: image` / DeepSeek `text_to_image`）：查询 `red panda`，界面显示网页搜索缩略图并返回 3 个图片 URL（`shot-20270101-190643.jpeg`）。
+  - 文本搜索 + 网页读取：`web_search` 查 DeepSeek V4.1 release notes，再 `web_fetch` 读取返回的官方 URL，正确回复文档标题（`shot-20270101-190757.jpeg`）。
+  - 以图搜图（`image.source` / `image_to_image`）：使用无重定向的直达图片 URL（`static.toiimg.com`）成功返回 2 个图片 URL（`shot-20270101-190937.jpeg`）；首次使用跨源 301 的 WordPress 图床 URL 失败，DSH `web_fetch` 不跟随跨源重定向，DeepSeek API 报 `HTTP 400: unable to fetch image from 'image.url'`。需使用可直接访问的图片 URL 或对话内图片。
+  - 多查询搜索：一次 `web_search` 传入 `queries` 两条查询（DeepSeek V4.1 release notes、DeepSeek API pricing），成功返回两组官方来源标题（`shot-20270101-191035.jpeg`）。
+  - 最终 signed v0.2.14 包覆盖安装后再次测试图片搜索（`snowy owl`），回复 “Final build image search works.”（`shot-20270101-191614.jpeg`）；运行日志仅 GL shader / Skia 警告，无搜索异常。
+- **构建与清单**
+  - signed `dsh-ohos-v0.2.14-signed-debug.hap` 284,592,771 字节，sha256 `d71c5f715da17e1c8cab1f51c5d33cd54f4b5e178b797d97b3eeb53da0c0cc1f`；unsigned 282,809,520 字节，sha256 `f06c31887f988369341b0506a56616c12feb44cdfbef0bfdb5132c976aa4980c`。
+  - `update-manifest.json`（v0.2.13 → v0.2.14）：58,406 字节，427 块（354 块带 `from`），复用 165,822,464 字节，网络下载 118,770,307 字节（约 113.27 MiB，73 个 Range，单次上限 4 MiB），sha256 `926541f74366d6bb20f6c77038f17981dc5435ba250cf400718a640723f18613`。payload 整体升级导致需重新下载大部分 payload。
+  - 种子 `dsh-user-seed-v0.2.14.tar.gz` 4,659,715 字节，sha256 `5f7299973ad3b5fbc52ebb7bc44e5275dfbddf735f6b332dbcbe7b5503ad4500`；native-libs 沿用 `342975e2…`；SHA256SUMS 704 字节，sha256 `20e463cc569a3f482472723603333b91e1cd1e764efd6018c85bb00ea1450929`。
+- **模拟器升级日志**：`extracting payload ... mark= v2-111613842 prev= v2-111180768`、`extracted files 43635 in 19058 ms`、`user files synced 4006`、`ptc runtime parent patch applied`、`ptc runtime worker patch applied`、`plugins installed 3 bundles added 0 total 6`、`core worker thread 1 up v26.13.0`、`dsh web`、`runCli settled`。
+
 ## v0.2.13（2026-12-31）
 
 应用版本：`versionName: 0.2.13`，`versionCode: 1000015`（可从 `0.2.12 / 1000014` 及更早版本覆盖升级；内置 DSH 仍为 `@deepseek-ai/dsh@0.4.1-alpha.1`，payload 与种子沿用 v0.2.12）。
